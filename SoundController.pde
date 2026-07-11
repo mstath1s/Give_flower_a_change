@@ -1,11 +1,70 @@
-class SoundController{
- SoundController()
- {}
- void initialize(){
-  startSound();
-  startFFT();
-  startBeatDetection();
- }
-  
+class SoundController {
+  // Audio objects
+  private Minim minim;
+  private AudioPlayer player;
+  private AudioInput input;
+  private AudioOutput out;
+  private FFT fft;
+  private BeatDetect beat;
+  private BeatListener beatListener;
+
+  private boolean isPlaying = false;
+  private PApplet parent;
+
+  SoundController(PApplet parent) {
+    this.parent = parent;
+  }
+
+  void initialize() {
+    if (isPlaying) return;
+    startSound();
+    startFFT();
+    startBeatDetection();
+    isPlaying = true;
+  }
+
+  private void startSound() {
+    minim = new Minim(parent);
+    player = minim.loadFile(AUDIO_FILE);
+    input = minim.getLineIn();
+    player.play();
+  }
+
+  private void startFFT() {
+    fft = new FFT(player.bufferSize(), player.sampleRate());
+    out = minim.getLineOut(Minim.STEREO, 512);
+  }
+
+  private void startBeatDetection() {
+    beat = new BeatDetect(player.bufferSize(), player.sampleRate());
+    beat.setSensitivity(BEAT_SENSITIVITY);
+    beatListener = new BeatListener(beat, player);
+    textFont(createFont("akaDylanPlain", BEAT_TEXT_SIZE_NORMAL));
+  }
+
+  void stop() {
+    if (!isPlaying) return;
+    isPlaying = false;
+    if (player != null) player.close();
+    if (input != null) input.close();
+    if (minim != null) minim.stop();
+  }
+
+  // Getters for accessing audio data
+  public FFT getFFT() {
+    return fft;
+  }
+
+  public BeatDetect getBeat() {
+    return beat;
+  }
+
+  public AudioPlayer getPlayer() {
+    return player;
+  }
+
+  public boolean isPlaying() {
+    return isPlaying;
+  }
 }
   

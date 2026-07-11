@@ -49,26 +49,24 @@ final float FLOWER_CORE_SCALE = 2f;
 final float FLOWER_STEM_HEIGHT_MIN = 1.0;
 final float FLOWER_STEM_HEIGHT_MAX = 5.8;
 
+// Audio file
+final String AUDIO_FILE = "Audio/09 - High Low Middle.mp3";
+
 // ====================================================
 
-Minim minimObject;
-AudioPlayer player;
-AudioInput input;
-AudioOutput out;
-FFT fft;
+// Sound system
+SoundController soundController;
 SquareWave square;
 LowPassSP lowpass;
-BeatDetect beat;
-BeatListener bl;
 
+// Beat animation state
 float kickSize, snareSize, hatSize, sphereSize, alphaSize;
 
+// Particles
 ArrayList particles;
 ParticleGenerator particleGenerator;
 
-
-boolean isStopped = false;
-
+// Visuals
 Particle a;
 Flower flower = new Flower();
 /////////// -------------   Setup and initialization --- ///////////////
@@ -76,52 +74,21 @@ void setup() {
   size(WINDOW_WIDTH, WINDOW_HEIGHT);
   background(BACKGROUND_COLOR);
   smooth();
-  
+
   particles = new ArrayList();
   a = new Particle();
-  a.location = new PVector(window_width/2f + 100, window_height/2f);
+  a.location = new PVector(WINDOW_WIDTH / 2f + 100, WINDOW_HEIGHT / 2f);
   a.fixed = true;
   a.mass = 5.0;
   particles.add(a);
   particleGenerator = new ParticleGenerator(particles, a);
+
+  soundController = new SoundController(this);
   soundController.initialize();
 }
 
 
 
-void startSound(){
-  minimObject = new Minim(this);
-  player = minimObject.loadFile("Audio/09 - High Low Middle.mp3");
-  isStopped  = false;
-  input = minimObject.getLineIn();  
-  player.play();
-}
-
-void startBeatDetection() {
- beat = new BeatDetect(player.bufferSize(), player.sampleRate());
- beat.setSensitivity(BEAT_SENSITIVITY);  
- kickSize = snareSize = hatSize = sphereSize = BEAT_TEXT_SIZE_NORMAL;
- alphaSize = BEAT_ALPHA_MAX;
-  bl = new BeatListener(beat, player);
-  textFont(createFont("akaDylanPlain", BEAT_TEXT_SIZE_NORMAL));
-  textAlign(CENTER);
-  
-  String[] fontList = PFont.list();
-
-}
-
-void startFFT() {
-  fft = new FFT(player.bufferSize(), player.sampleRate());
-  out = minimObject.getLineOut(Minim.STEREO, 512);
-}
-void stop() {
-  if (!isStopped) {
-    isStopped = true;
-    player.close();
-    input.close();
-    minimObject.stop();
-  }
-}
 
 ///////////////// --------------  Draw functions -------------/////
 
@@ -139,47 +106,55 @@ void draw() {
 
 
 void fftAnalysis() {
-  fft.forward(player.mix);
+  FFT fft = soundController.getFFT();
+  if (fft == null) return;
+  fft.forward(soundController.getPlayer().mix);
   stroke(255, 0, 0, 128);
   for (int i = 0; i < fft.specSize(); i++)
     line(i + 100, WINDOW_HEIGHT, i + 100, WINDOW_HEIGHT - fft.getBand(i) * FFT_SCALE);
   stroke(255);
 }
 
-void drawBeatDetection(){
+void drawBeatDetection() {
+  BeatDetect beat = soundController.getBeat();
+  if (beat == null) return;
+
   fill(255);
-  if ( beat.isKick() ) kickSize = 32;
-  if ( beat.isSnare() ) snareSize = 32;
-  if ( beat.isHat() ) {hatSize = 32; alphaSize = 150;}
-  
-  if (beat.isOnset(2) ) sphereSize = 32;
-  
-  fill(0,constrain (140 * 0.9 ,140,  250), 0, alphaSize);
+  if (beat.isKick()) kickSize = BEAT_TEXT_SIZE_MAX;
+  if (beat.isSnare()) snareSize = BEAT_TEXT_SIZE_MAX;
+  if (beat.isHat()) {
+    hatSize = BEAT_TEXT_SIZE_MAX;
+    alphaSize = BEAT_ALPHA_NORMAL;
+  }
+
+  if (beat.isOnset(2)) sphereSize = BEAT_TEXT_SIZE_MAX;
+
+  fill(0, constrain(140 * 0.9, 140, 250), 0, alphaSize);
   textSize(kickSize);
   text("KICK", width/4, height/2);
-  
+
   textSize(snareSize);
-  fill(0,0,constrain (140 * 0.9 ,140,  250), alphaSize);
+  fill(0, 0, constrain(140 * 0.9, 140, 250), alphaSize);
   text("SNARE", width/2, height/2);
-  
-  fill(constrain (140 * 0.9 ,140,  250), 0, 0, alphaSize); 
+
+  fill(constrain(140 * 0.9, 140, 250), 0, 0, alphaSize);
   textSize(hatSize);
   text("HAT", 3*width/4, height/2);
-  
-  fill (240, 30, 0, 130);
-  ellipse (100, 100, sphereSize, sphereSize);
-  
-  kickSize = constrain(kickSize * 0.85, 16, 32);
-  snareSize = constrain(snareSize * 0.99, 16, 32);
-  hatSize = constrain(hatSize * 0.99, 16, 32);
-  
-  alphaSize = constrain (alphaSize * .97, 0, 150);
-  sphereSize = constrain (sphereSize* 0.99, 16, 32);
+
+  fill(240, 30, 0, 130);
+  ellipse(100, 100, sphereSize, sphereSize);
+
+  kickSize = constrain(kickSize * BEAT_DECAY_KICK, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
+  snareSize = constrain(snareSize * BEAT_DECAY_SNARE, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
+  hatSize = constrain(hatSize * BEAT_DECAY_HAT, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
+
+  alphaSize = constrain(alphaSize * ALPHA_DECAY, 0, BEAT_ALPHA_NORMAL);
+  sphereSize = constrain(sphereSize * BEAT_DECAY_SPHERE, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
 }
 
 void keyPressed() {
-  if (keyCode == ENTER) stop();
-  if (keyCode == BACKSPACE) startSound();
+  if (keyCode == ENTER) soundController.stop();
+  if (keyCode == BACKSPACE) soundController.initialize();
 }
 
 void mouseDragged() {
