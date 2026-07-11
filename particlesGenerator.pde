@@ -13,8 +13,8 @@ void draw_particles(ArrayList particles) {
     particles.add(new Particle());
   for (int i = particles.size() - 1; i >= 0; i--) {
     Particle p = (Particle) particles.get(i);
-    p.applyDissipativeForce(p, 0.1);
-    p.applyAttractiveForce(this.a, p, 500f, 50f);
+    p.applyDissipativeForce(p, PARTICLE_FRICTION);
+    p.applyAttractiveForce(this.a, p, PARTICLE_ATTRACTION_STRENGTH, PARTICLE_MIN_DISTANCE);
     if (!p.exist())
       particles.remove(i);
   }

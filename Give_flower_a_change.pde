@@ -3,6 +3,54 @@ import ddf.minim.analysis.*;
 import ddf.minim.signals.*;
 import ddf.minim.effects.*;
 
+// ==================== CONSTANTS ====================
+// Window and rendering
+final int WINDOW_WIDTH = 900;
+final int WINDOW_HEIGHT = 500;
+final int BACKGROUND_COLOR = 51;
+
+// Particles
+final int NUM_PARTICLES = 600;
+final int LIFESPAN = 120;
+final float PARTICLE_SIZE = 0.4;
+
+// Physics parameters
+final float PARTICLE_FRICTION = 0.1;
+final float PARTICLE_ATTRACTION_STRENGTH = 500f;
+final float PARTICLE_MIN_DISTANCE = 50f;
+
+// Audio parameters
+final int BEAT_SENSITIVITY = 10;
+final float FFT_SCALE = 1.2;
+
+// Colors
+final int ALPHA_VALUE = 150;
+final color COLOR_GREENISH = color(250, 250, 255, ALPHA_VALUE - 110);
+final color COLOR_YELLOWISH = color(190, 190, 100, ALPHA_VALUE);
+final color COLOR_YELLOW = color(255, 204, 0);
+
+// Beat animation
+final int BEAT_TEXT_SIZE_NORMAL = 16;
+final int BEAT_TEXT_SIZE_MAX = 32;
+final float BEAT_DECAY_KICK = 0.85;
+final float BEAT_DECAY_SNARE = 0.99;
+final float BEAT_DECAY_HAT = 0.99;
+final float BEAT_DECAY_SPHERE = 0.99;
+final float ALPHA_DECAY = 0.97;
+final int BEAT_ALPHA_MAX = 200;
+final int BEAT_ALPHA_NORMAL = 150;
+
+// Flowers
+final int NUM_FLOWERS = 400;
+final float FLOWER_CORE_RADIUS = 10.0;
+final float FLOWER_STEM_SIZE = 20.5;
+final float FLOWER_STEM_SCALE = 3f;
+final float FLOWER_CORE_SCALE = 2f;
+final float FLOWER_STEM_HEIGHT_MIN = 1.0;
+final float FLOWER_STEM_HEIGHT_MAX = 5.8;
+
+// ====================================================
+
 Minim minimObject;
 AudioPlayer player;
 AudioInput input;
@@ -17,16 +65,7 @@ float kickSize, snareSize, hatSize, sphereSize, alphaSize;
 
 ArrayList particles;
 ParticleGenerator particleGenerator;
-int NUM_PARTICLES = 600;
-int LIFESPAN = 120;
 
-float particle_size  = 0.4;
-int alpha_value = 150;
-int window_height = 500;
-int window_width = 900;
-color greenish = color(250, 250, 255,alpha_value -110);
-color yellowish = color(190, 190, 100,alpha_value);
-color yellow = color(255, 204, 0);
 
 boolean isStopped = false;
 
@@ -34,8 +73,8 @@ Particle a;
 Flower flower = new Flower();
 /////////// -------------   Setup and initialization --- ///////////////
 void setup() {
-  size (900, window_height);
-  background(51);
+  size(WINDOW_WIDTH, WINDOW_HEIGHT);
+  background(BACKGROUND_COLOR);
   smooth();
   
   particles = new ArrayList();
@@ -58,40 +97,38 @@ void startSound(){
   player.play();
 }
 
-void startBeatDetection(){
+void startBeatDetection() {
  beat = new BeatDetect(player.bufferSize(), player.sampleRate());
- beat.setSensitivity(10);  
- kickSize = snareSize = hatSize = sphereSize =  16;
- alphaSize = 200;
-  // make a new beat listener, so that we won't miss any buffers for the analysis
-  bl = new BeatListener(beat, player);  
-  textFont(createFont("akaDylanPlain", 16));
+ beat.setSensitivity(BEAT_SENSITIVITY);  
+ kickSize = snareSize = hatSize = sphereSize = BEAT_TEXT_SIZE_NORMAL;
+ alphaSize = BEAT_ALPHA_MAX;
+  bl = new BeatListener(beat, player);
+  textFont(createFont("akaDylanPlain", BEAT_TEXT_SIZE_NORMAL));
   textAlign(CENTER);
   
   String[] fontList = PFont.list();
 
 }
 
-void startFFT(){
- 
-fft = new FFT(player.bufferSize(), player.sampleRate());
-out = minimObject.getLineOut(Minim.STEREO, 512);
+void startFFT() {
+  fft = new FFT(player.bufferSize(), player.sampleRate());
+  out = minimObject.getLineOut(Minim.STEREO, 512);
 }
-void stop(){
- if(!isStopped){
-   isStopped  = true;
+void stop() {
+  if (!isStopped) {
+    isStopped = true;
     player.close();
     input.close();
     minimObject.stop();
- }
+  }
 }
 
 ///////////////// --------------  Draw functions -------------/////
 
 void draw() {
-  background(51);
+  background(BACKGROUND_COLOR);
   stroke(255, 150, 0);
-  fill (255, 204, 0);
+  fill(COLOR_YELLOW);
 
    flower.draw_flowers();
    particleGenerator.draw_particles(particles);
@@ -101,13 +138,12 @@ void draw() {
 }
 
 
-void fftAnalysis(){
-  fft.forward(player.mix); 
-  stroke (255, 0,0,128);
-  for (int i = 0; i < fft.specSize(); i ++)
-   line (i + 100 , window_height, i + 100, window_height - fft.getBand(i) * 1.2) ;
-   
-  stroke(255); 
+void fftAnalysis() {
+  fft.forward(player.mix);
+  stroke(255, 0, 0, 128);
+  for (int i = 0; i < fft.specSize(); i++)
+    line(i + 100, WINDOW_HEIGHT, i + 100, WINDOW_HEIGHT - fft.getBand(i) * FFT_SCALE);
+  stroke(255);
 }
 
 void drawBeatDetection(){
@@ -141,10 +177,9 @@ void drawBeatDetection(){
   sphereSize = constrain (sphereSize* 0.99, 16, 32);
 }
 
-///////// -------    GUI ----------------/////////////////
-void keyPressed(){ 
-   if(keyCode == ENTER )     stop();    
-   if(keyCode == BACKSPACE) startSound();   
+void keyPressed() {
+  if (keyCode == ENTER) stop();
+  if (keyCode == BACKSPACE) startSound();
 }
 
 void mouseDragged() {
