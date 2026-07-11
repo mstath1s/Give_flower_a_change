@@ -46,31 +46,38 @@ class Particle {
       }
   }
   
-  void applyForce(PVector force){
-    acceleration.add (PVector.div(force,mass));
-    
+  // Apply a force to this particle (F = ma, so a = F/m)
+  void applyForce(PVector force) {
+    acceleration.add(PVector.div(force, mass));
   }
-  
+
+  // Apply dissipative force (friction/air resistance)
+  // Removes kinetic energy proportional to velocity
+  // friction = 0.1 means lose 10% velocity per frame
   void applyDissipativeForce(Particle p, float friction) {
     PVector f = PVector.mult(p.velocity, -friction);
     p.applyForce(f);
   }
-  
-  void applyAttractiveForce(Particle a, Particle b, float strength, float minDistance){
-  PVector direction = PVector.sub(a.location, b.location);
-  float distance = direction.mag();
-  if(distance< minDistance) distance = minDistance;
-  direction.normalize();
-  float force = (strength * a.mass * b.mass) / (distance * distance) ; 
-  direction.mult (force);
-  if(!b.fixed)  b.applyForce(direction);
-  if (!a.fixed){
-    direction.mult(-1f);
-    a.applyForce(direction);
-  }  
-  
-  
-  
+
+  // Apply attractive force between two particles (gravity-like)
+  // Uses inverse-square law: F = (strength * m1 * m2) / distance^2
+  // Parameters:
+  //   a: source particle (usually anchor/center)
+  //   b: target particle (usually this particle)
+  //   strength: controls magnitude of attraction (500 is moderate)
+  //   minDistance: clamps minimum distance to prevent singularity
+  void applyAttractiveForce(Particle a, Particle b, float strength, float minDistance) {
+    PVector direction = PVector.sub(a.location, b.location);
+    float distance = direction.mag();
+    if (distance < minDistance) distance = minDistance;  // Clamp to prevent explosion
+    direction.normalize();
+    float force = (strength * a.mass * b.mass) / (distance * distance);
+    direction.mult(force);
+    if (!b.fixed) b.applyForce(direction);
+    if (!a.fixed) {
+      direction.mult(-1f);
+      a.applyForce(direction);
+    }
   }
 
 }

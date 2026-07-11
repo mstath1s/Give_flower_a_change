@@ -15,9 +15,23 @@ final int LIFESPAN = 120;
 final float PARTICLE_SIZE = 0.4;
 
 // Physics parameters
+// PARTICLE_FRICTION: dampening coefficient (0-1, higher = slower movement)
+//   - Represents air resistance / friction
+//   - Particles decelerate by multiplying velocity by (1 - friction) each frame
+//   - 0.1 = 90% of velocity retained per frame (quick decay)
+//   - Try 0.05 for less damping (longer trails), 0.2 for more (quicker stop)
 final float PARTICLE_FRICTION = 0.1;
+
+// PARTICLE_ATTRACTION_STRENGTH: magnitude of attractive force toward anchor (500f is moderate)
+//   - Higher values = particles pulled toward center more aggressively
+//   - Force = (strength * mass1 * mass2) / (distance^2)
+//   - Try 300 for gentler attraction, 700 for stronger pull
 final float PARTICLE_ATTRACTION_STRENGTH = 500f;
-final float PARTICLE_MIN_DISTANCE = 50f;
+
+// PARTICLE_MIN_DISTANCE: minimum distance before force calculation clamps (prevents explosion)
+//   - When particles get too close, prevents force from becoming infinite
+//   - Prevents "jitter" when particles overlap with anchor
+//   - Try 30 for tighter clustering, 70 for looser
 
 // Audio parameters
 final int BEAT_SENSITIVITY = 10;

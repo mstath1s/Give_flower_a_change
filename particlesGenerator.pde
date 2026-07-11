@@ -14,11 +14,21 @@ void drawParticles(ArrayList particles) {
   if (abs(mouseX - pmouseX) > 0.0001)
     particles.add(new Particle());
 
-  // Update physics and remove dead particles
+  // Physics update: apply forces and update state
   for (int i = particles.size() - 1; i >= 0; i--) {
     Particle p = (Particle) particles.get(i);
+
+    // 1. Dissipative force (friction): removes kinetic energy
+    //    Magnitude proportional to velocity, opposing direction
+    //    Effect: particles slow down over time
     p.applyDissipativeForce(p, PARTICLE_FRICTION);
+
+    // 2. Attractive force (gravity-like): pulls toward anchor particle
+    //    Magnitude inversely proportional to distance squared
+    //    Effect: particles orbit/spiral toward center point
     p.applyAttractiveForce(this.a, p, PARTICLE_ATTRACTION_STRENGTH, PARTICLE_MIN_DISTANCE);
+
+    // Update particle state (velocity, position) and render
     if (!p.exist())
       particles.remove(i);
   }
