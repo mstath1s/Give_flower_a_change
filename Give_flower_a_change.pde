@@ -107,18 +107,26 @@ void draw() {
 
   flower.drawFlowers();
   particleGenerator.drawParticles(particles);
-  fftAnalysis();
+
+  // Update audio analysis
+  soundController.updateFFTAnalysis();
+
+  // Render visualizations
+  renderFFTVisualization();
   drawBeatDetection();
 }
 
 
-void fftAnalysis() {
-  FFT fft = soundController.getFFT();
-  if (fft == null) return;
-  fft.forward(soundController.getPlayer().mix);
+// Render FFT frequency visualization as vertical bars
+void renderFFTVisualization() {
+  int specSize = soundController.getFFTSpecSize();
+  if (specSize == 0) return;
+
   stroke(255, 0, 0, 128);
-  for (int i = 0; i < fft.specSize(); i++)
-    line(i + 100, WINDOW_HEIGHT, i + 100, WINDOW_HEIGHT - fft.getBand(i) * FFT_SCALE);
+  for (int i = 0; i < specSize; i++) {
+    float bandValue = soundController.getFrequencyBand(i);
+    line(i + 100, WINDOW_HEIGHT, i + 100, WINDOW_HEIGHT - bandValue * FFT_SCALE);
+  }
   stroke(255);
 }
 

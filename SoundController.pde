@@ -66,5 +66,24 @@ class SoundController {
   public boolean isPlaying() {
     return isPlaying;
   }
+
+  // FFT Analysis: separate logic from rendering
+  // Updates FFT data from current audio buffer
+  void updateFFTAnalysis() {
+    if (fft == null || player == null) return;
+    fft.forward(player.mix);
+  }
+
+  // Get frequency band value for visualization
+  float getFrequencyBand(int index) {
+    if (fft == null) return 0;
+    return fft.getBand(index);
+  }
+
+  // Get FFT spec size (number of frequency bands)
+  int getFFTSpecSize() {
+    if (fft == null) return 0;
+    return fft.specSize();
+  }
 }
   
