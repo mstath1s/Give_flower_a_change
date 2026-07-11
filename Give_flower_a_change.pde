@@ -54,21 +54,29 @@ final String AUDIO_FILE = "Audio/09 - High Low Middle.mp3";
 
 // ====================================================
 
-// Sound system
+// ==================== GLOBAL STATE ====================
+
+// Audio System
 SoundController soundController;
-SquareWave square;
-LowPassSP lowpass;
+SquareWave square;        // Unused but included in original imports
+LowPassSP lowpass;        // Unused but included in original imports
 
-// Beat animation state
-float kickSize, snareSize, hatSize, sphereSize, alphaSize;
+// Beat Animation State (responsive to audio)
+float kickSize;           // Current size of KICK text indicator
+float snareSize;          // Current size of SNARE text indicator
+float hatSize;            // Current size of HAT text indicator
+float sphereSize;         // Current size of onset indicator sphere
+float alphaSize;          // Current alpha (transparency) for beat indicators
 
-// Particles
-ArrayList particles;
-ParticleGenerator particleGenerator;
+// Particle System
+ArrayList particles;      // All active particles in the scene
+ParticleGenerator particleGenerator; // Manages particle lifecycle and forces
 
-// Visuals
-Particle a;
-Flower flower = new Flower();
+// Visual Elements
+Particle a;               // Anchor particle (center) that attracts all others
+Flower flower;            // Flower generator/renderer for procedural flowers
+
+// ====================================================
 /////////// -------------   Setup and initialization --- ///////////////
 void setup() {
   size(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -97,11 +105,10 @@ void draw() {
   stroke(255, 150, 0);
   fill(COLOR_YELLOW);
 
-   flower.draw_flowers();
-   particleGenerator.draw_particles(particles);
-   fftAnalysis();
-   drawBeatDetection();
-
+  flower.drawFlowers();
+  particleGenerator.drawParticles(particles);
+  fftAnalysis();
+  drawBeatDetection();
 }
 
 

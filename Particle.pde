@@ -1,15 +1,17 @@
+class Particle {
+  // Physics state
+  PVector location;       // Position in 2D space
+  PVector velocity;       // Current velocity vector
+  PVector acceleration;   // Accumulated acceleration (cleared each frame)
+  float mass;             // Mass affects how much forces accelerate this particle
 
- class Particle{
-    PVector location;
-    PVector velocity;
-    PVector acceleration;
-    int age;
-    color col;
-    float mass;
-    
-    boolean fixed;
-    
-    PVector particle_size;
+  // Visual properties
+  color col;              // Color of this particle
+  PVector particle_size;  // Width and height of particle when rendered
+
+  // State flags
+  boolean fixed;          // If true, particle cannot move (anchor particle)
+  int age;                // Number of frames this particle has existed
 
    Particle(){
      location = new PVector (mouseX, mouseY);
