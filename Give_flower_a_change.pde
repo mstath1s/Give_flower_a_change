@@ -17,10 +17,8 @@ float kickSize, snareSize, hatSize, sphereSize, alphaSize;
 
 ArrayList particles;
 ParticleGenerator particleGenerator;
-//Particle[] particles;
 int NUM_PARTICLES = 600;
 int LIFESPAN = 120;
-//PVector acceleration = new PVector(0f, 0.025);
 
 float particle_size  = 0.4;
 int alpha_value = 150;
@@ -46,14 +44,8 @@ void setup() {
   a.fixed = true;
   a.mass = 5.0;
   particles.add(a);
-  particleGenerator = new ParticleGenerator(particles, a );
- 
- 
-  soundController.initialize(); 
- // startSound();
- // startFFT();
- // startBeatDetection();
- // player = minimObject.loadFile("Audio/09 - High Low Middle.mp3"); 
+  particleGenerator = new ParticleGenerator(particles, a);
+  soundController.initialize();
 }
 
 
@@ -159,13 +151,4 @@ void mouseDragged() {
   particles.add(new Particle());
 }
 
-void mousePressed(){
-// particles  = new Particle[NUM_PARTICLES];
-// for(int i = 0; i < NUM_PARTICLES; i ++){
-// fill (greenish);
-// particles[i] = new Particle(); 
-// }
-// //resetParticles();
-// drawParticles(mouseX, mouseY);
-}
 

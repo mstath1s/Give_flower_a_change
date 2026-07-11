@@ -13,12 +13,10 @@ class Flower {
   
   
   void draw_stem(float x_start, float line_height) {
-
     stroke(greenish);
     strokeWeight(2);
-    float scaled_height = random(1.0 , 5.8) * line_height;
-    line (x_start, window_height, x_start ,window_height -  line_height);
-    print (window_height);
+    float scaled_height = random(1.0, 5.8) * line_height;
+    line(x_start, window_height, x_start, window_height - line_height);
   }
 
   void draw_core(float stem_x, float top_of_stem ) {
