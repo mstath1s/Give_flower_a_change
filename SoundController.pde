@@ -85,5 +85,23 @@ class SoundController {
     if (fft == null) return 0;
     return fft.specSize();
   }
+
+  // Beat Detection: separate logic from rendering
+  // Query beat state (pure data, no side effects)
+  boolean isKickDetected() {
+    return beat != null && beat.isKick();
+  }
+
+  boolean isSnareDetected() {
+    return beat != null && beat.isSnare();
+  }
+
+  boolean isHatDetected() {
+    return beat != null && beat.isHat();
+  }
+
+  boolean isOnsetDetected(int threshold) {
+    return beat != null && beat.isOnset(threshold);
+  }
 }
   

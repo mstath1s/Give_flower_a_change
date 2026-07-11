@@ -131,40 +131,53 @@ void renderFFTVisualization() {
 }
 
 void drawBeatDetection() {
-  BeatDetect beat = soundController.getBeat();
-  if (beat == null) return;
+  // Update beat detection state
+  updateBeatDetectionState();
 
-  fill(255);
-  if (beat.isKick()) kickSize = BEAT_TEXT_SIZE_MAX;
-  if (beat.isSnare()) snareSize = BEAT_TEXT_SIZE_MAX;
-  if (beat.isHat()) {
+  // Render beat visualization
+  renderBeatVisualization();
+}
+
+// Update animation states based on beat detection
+void updateBeatDetectionState() {
+  if (soundController.isKickDetected()) kickSize = BEAT_TEXT_SIZE_MAX;
+  if (soundController.isSnareDetected()) snareSize = BEAT_TEXT_SIZE_MAX;
+  if (soundController.isHatDetected()) {
     hatSize = BEAT_TEXT_SIZE_MAX;
     alphaSize = BEAT_ALPHA_NORMAL;
   }
+  if (soundController.isOnsetDetected(2)) sphereSize = BEAT_TEXT_SIZE_MAX;
 
-  if (beat.isOnset(2)) sphereSize = BEAT_TEXT_SIZE_MAX;
+  // Decay animation values over time
+  kickSize = constrain(kickSize * BEAT_DECAY_KICK, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
+  snareSize = constrain(snareSize * BEAT_DECAY_SNARE, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
+  hatSize = constrain(hatSize * BEAT_DECAY_HAT, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
+  alphaSize = constrain(alphaSize * ALPHA_DECAY, 0, BEAT_ALPHA_NORMAL);
+  sphereSize = constrain(sphereSize * BEAT_DECAY_SPHERE, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
+}
 
+// Render beat detection visualization
+void renderBeatVisualization() {
+  fill(255);
+
+  // Kick indicator (green)
   fill(0, constrain(140 * 0.9, 140, 250), 0, alphaSize);
   textSize(kickSize);
   text("KICK", width/4, height/2);
 
-  textSize(snareSize);
+  // Snare indicator (blue)
   fill(0, 0, constrain(140 * 0.9, 140, 250), alphaSize);
+  textSize(snareSize);
   text("SNARE", width/2, height/2);
 
+  // Hat indicator (red)
   fill(constrain(140 * 0.9, 140, 250), 0, 0, alphaSize);
   textSize(hatSize);
   text("HAT", 3*width/4, height/2);
 
+  // Onset indicator (sphere)
   fill(240, 30, 0, 130);
   ellipse(100, 100, sphereSize, sphereSize);
-
-  kickSize = constrain(kickSize * BEAT_DECAY_KICK, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
-  snareSize = constrain(snareSize * BEAT_DECAY_SNARE, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
-  hatSize = constrain(hatSize * BEAT_DECAY_HAT, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
-
-  alphaSize = constrain(alphaSize * ALPHA_DECAY, 0, BEAT_ALPHA_NORMAL);
-  sphereSize = constrain(sphereSize * BEAT_DECAY_SPHERE, BEAT_TEXT_SIZE_NORMAL, BEAT_TEXT_SIZE_MAX);
 }
 
 void keyPressed() {
