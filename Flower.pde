@@ -1,13 +1,33 @@
 // Renders procedurally generated flowers using Perlin noise
+// Performance: caches flower positions to avoid recalculating every frame
 class Flower {
+  private ArrayList<Float> cachedPositions;
+  private ArrayList<Float> cachedStemSizes;
+  private boolean cached = false;
+
   Flower() {
+    cachedPositions = new ArrayList<Float>();
+    cachedStemSizes = new ArrayList<Float>();
+    generateCache();
+  }
+
+  // Pre-calculate all flower positions and stem sizes (one-time cost)
+  private void generateCache() {
+    cachedPositions.clear();
+    cachedStemSizes.clear();
+    for (int i = 0; i < NUM_FLOWERS; i++) {
+      float position_x = noise(i) * 2000 - 600;
+      float stem_size = noise(position_x) * FLOWER_STEM_SCALE * FLOWER_STEM_SIZE;
+      cachedPositions.add(position_x);
+      cachedStemSizes.add(stem_size);
+    }
+    cached = true;
   }
 
   // Draw a single stem (vertical line from bottom to top)
   void drawStem(float x_start, float line_height) {
     stroke(COLOR_GREENISH);
     strokeWeight(2);
-    float scaled_height = random(FLOWER_STEM_HEIGHT_MIN, FLOWER_STEM_HEIGHT_MAX) * line_height;
     line(x_start, WINDOW_HEIGHT, x_start, WINDOW_HEIGHT - line_height);
   }
 
@@ -20,17 +40,16 @@ class Flower {
   }
 
   // Draw one complete flower (stem + core)
-  void drawFlower(float position_x) {
-    float scaled_stem_size = noise(position_x) * FLOWER_STEM_SCALE * FLOWER_STEM_SIZE;
-    drawStem(position_x, scaled_stem_size);
-    drawCore(position_x, scaled_stem_size);
+  void drawFlower(float position_x, float stem_size) {
+    drawStem(position_x, stem_size);
+    drawCore(position_x, stem_size);
   }
 
-  // Draw all flowers in the scene
+  // Draw all flowers in the scene (uses cached positions)
   void drawFlowers() {
-    for (int i = 0; i < NUM_FLOWERS; i++) {
-      float random_x = random(0.0, 950.0);
-      drawFlower(noise(i) * 2000 - 600);
+    if (!cached) generateCache();
+    for (int i = 0; i < cachedPositions.size(); i++) {
+      drawFlower(cachedPositions.get(i), cachedStemSizes.get(i));
     }
   }
 }
