@@ -1,16 +1,35 @@
 # Give Flower a Change
 
-A creative coding project that visualizes audio in real-time using procedurally generated flowers and physics-based particle animations.
+An audio-reactive generative garden in Processing: depth-layered flowers, a
+curl-noise pollen swarm, beat shockwaves and a radial spectrum, drawn with
+additive light over a persistent canvas so every motion leaves a long-exposure
+trail.
 
 ## Overview
 
-This Processing sketch creates an interactive audiovisual experience where:
-- **Flowers** grow procedurally from the bottom of the screen, varying in height and width based on Perlin noise
-- **Particles** are created and animated interactively, influenced by physics forces (friction and gravity-like attraction)
-- **Beat detection** responds to kick, snare, and hi-hat sounds in the audio, scaling visual indicators
-- **FFT analysis** displays real-time frequency spectrum as colored bars
+v2 ("Bloom Field") turns the original flower + particle study into a calmer,
+more layered piece — a deliberate step away from debug-style beat labels and
+flat colours:
 
-The combination creates a mesmerizing, organic response to music.
+- **Flower field** — 180 flowers with Perlin-noise depth (far = soft glow dots,
+  near = five-petal rosettes with glowing cores). Stems sway with the music,
+  bloom on kicks.
+- **Pollen swarm** — up to 650 motes emitted from flower heads. They follow a
+  curl-noise flow field, are pulled gently to the anchor at the centre, and get
+  pushed by shockwaves. The canvas erodes instead of clearing, so each mote
+  paints a light trail.
+- **Beat reactions** — kick: shockwave ring + radial burst + blooms open;
+  snare: glitch slices + spectrum jitter; hat: sparkles.
+- **Radial spectrum** — 64 log-spaced FFT bands mirrored around the anchor as a
+  ring of small bars (auto-gained per band, so quiet highs still read).
+- **Palettes** — four curated palettes, cross-faded live (`1`–`4`).
+- **Minimal HUD** — title, track, palette, progress bar, beat lamps.
+
+Design notes (what inspired the rewrite): Mario Klingemann's 2026 work
+(*Conflict of Interest*, SLEEK Art Space) — restraint over noise, structure
+that emerges from a system that keeps repairing itself, light that accumulates
+instead of flashing. Practically: no full-frame clears, no debug text on the
+canvas, one focal light source, curated palettes.
 
 ## Getting Started
 
@@ -41,105 +60,104 @@ Requires Processing 4 in `~/Applications/Processing.app` and Minim in
 3. Ensure `Audio/09 - High Low Middle.mp3` exists in the Audio folder
 4. Click the Play button (or Ctrl+R / Cmd+R)
 
-### Running
+### Controls
 
-After the sketch starts:
-1. **BACKSPACE** - Start audio playback and initialize audio analysis
-2. **ENTER** - Stop audio playback
+| Input | Effect |
+|---|---|
+| **ENTER** | Stop audio (visuals keep drifting on their own) |
+| **BACKSPACE** | Start / restart audio |
+| **1 – 4** | Palette: Midnight Bloom, Ember, Chlorophyll, Petal Static |
+| **Click** | Burst of pollen + shockwave at the mouse |
+| **Drag** | Shed a pollen trail from the cursor |
+| **Space** | Burst at the anchor |
 
-### Interaction
+Audio starts automatically when the sketch opens.
 
-- **Mouse drag** - Create particles at your cursor position
-- Particles are attracted to a central anchor point and slow down over time
-- Flowers continue growing throughout the visualization
+### Verified runtime (macOS, M2 Air)
+
+- ~45–55 fps at 1080×640 (JAVA2D), ~1.4 s to first frame, audio load ~0.5 s.
+- Launch with `--debug` (CLI: `Contents/MacOS/launch --debug`) to print a
+  per-second line with fps, energies, beat pulses and per-section millisecond
+  timings.
 
 ## Architecture
 
 ### Main Components
 
-**Flower.pde** - Procedurally generated flower rendering
-- Caches flower positions for performance
-- Uses Perlin noise for variation
-- Draws stems and cores with procedural scaling
+**Flower.pde** — procedurally generated flower field
+- Caches per-flower x, depth, stem height, head radius, phase, colour jitter
+- Depth mapping spreads flowers across the full range (`noise` centred at 0.5
+  mapped through `map(n, 0.32, 0.72, 0.05, 1)`)
+- Far flowers: one glow dot; near flowers: 5 petals + core, rotated and opened
+  by the bloom pulse
+- Stems are leaning filled quads (see Performance notes)
 
-**Particle.pde** - Physics-based particle system
-- Implements velocity and acceleration
-- Supports multiple force types (dissipative, attractive)
-- Renders until velocity drops below threshold
+**Particle.pde** — one pollen mote
+- Position/velocity/acceleration + remaining `life` and per-frame `decay`
+- Forces: `applyFlowField` (curl of 3D Perlin potential), `applyAttractiveForce`
+  (inverse-square to the anchor, min-distance clamped), direct velocity pushes
+  from shockwaves and treble shimmer
+- Renders as a single soft dot; the persistent canvas supplies the trail
 
-**ParticleGenerator.pde** - Particle lifecycle management
-- Creates particles on mouse movement
-- Applies physics forces each frame
-- Removes "dead" particles (those that have stopped moving)
+**particlesGenerator.pde** — swarm management
+- Spawns pollen at flower heads (ambient 2/frame + audio energy)
+- Mouse drag trail, mouse click burst
+- Applies forces, culls dead/off-screen motes, hard cap `PARTICLE_BUDGET`
 
-**SoundController.pde** - Audio system encapsulation
-- Manages Minim initialization
-- Handles FFT analysis
-- Detects beat patterns
-- Provides clean query interface for audio data
+**SoundController.pde** — audio system
+- Minim playback, FFT (log-spaced 64 bands with per-band auto-gain and slow
+  release), coarse `bass`/`mid`/`treble`/`level` energies
+- BeatDetect queries (kick/snare/hat)
+- Position/length for the HUD progress bar
 
-**Give_flower_a_change.pde** - Main sketch
-- Orchestrates render loop
-- Handles user input
-- Updates and renders all visual systems
+**Give_flower_a_change.pde** — main sketch
+- Three draw passes: trail veil + flowers (BLEND) → additive light (particles,
+  waves, spectrum, slices) → HUD (BLEND)
+- Palettes, beat envelopes, shockwaves (`Shockwave`), glitch slices
+  (`GlitchSlice`), input handling, optional profiling
 
 ## Tuning & Customization
 
-### Physics (Particle Behavior)
-
-All parameters are defined as constants at the top of `Give_flower_a_change.pde`:
+All constants live at the top of `Give_flower_a_change.pde`:
 
 ```java
-PARTICLE_FRICTION = 0.1          // Higher = slower, particles stop quicker
-PARTICLE_ATTRACTION_STRENGTH = 500f  // Higher = stronger pull toward center
-PARTICLE_MIN_DISTANCE = 50f      // Closer = tighter clustering at center
+TRAIL_FADE = 16                  // Per-frame veil alpha; lower = longer light trails
+PARTICLE_BUDGET = 650            // Hard cap on pollen motes
+POLLEN_PER_FRAME = 2             // Ambient spawn rate (+ audio energy)
+PARTICLE_FRICTION = 0.035        // Higher = motes stop quicker
+PARTICLE_ATTRACTION_STRENGTH = 260f
+PARTICLE_MIN_DISTANCE = 60f
+FLOW_STRENGTH = 0.16             // Curl-noise steering force
+
+NUM_FLOWERS = 180
+FLOWER_NEAR = 0.62               // Depth at which flowers get petal detail
+
+BEAT_SENSITIVITY = 10            // Lower = more sensitive to quieter beats
+NUM_BANDS = 64                   // Log-spaced spectrum bands
 ```
 
-**Effect of changes:**
-- Increase friction → particles stop faster, less trailing
-- Decrease friction → longer trails, more floating behavior
-- Increase attraction → particles pulled hard toward center
-- Decrease attraction → particles drift more freely
-- Adjust min distance → change how particles behave near center
+Palettes are defined in `initPalettes()` — add another `Palette(...)` entry and
+extend the `1`–`4` key handler if you want more than four.
 
-### Visualization
+## Performance notes (measured, macOS M2 Air)
 
-```java
-NUM_FLOWERS = 400               // Total number of flowers
-FLOWER_STEM_SIZE = 20.5         // Base stem height
-FLOWER_CORE_RADIUS = 10.0       // Base core (flower head) size
-FFT_SCALE = 1.2                 // Frequency bar height multiplier
-```
+These numbers came from benchmarking the sketch, not guessing:
 
-### Audio Response
+- **Use JAVA2D, not P2D.** A near-empty P2D sketch (600 tiny ellipses) held
+  only ~24 fps on this machine; the same sketch in JAVA2D + `blendMode(ADD)`
+  held ~48 fps. The sketch therefore uses the default renderer.
+- **Additive blending is ~10× slower than normal blending on large areas** in
+  Java2D (180 long stems: ~3 ms in BLEND vs ~40 ms in ADD). Flowers and the
+  anchor halo draw in BLEND; only small bright things (motes, ring bars,
+  sparks) draw in ADD.
+- **`line()`, stroked ellipses and `beginShape()` are slow** (stroked lines
+  measured ~280 µs each). Use `rect()` / `ellipse()` (with `pushMatrix` +
+  `rotate` for angles). Rings are drawn as dots or rotated bars.
+- Flower positions/sizes are cached once; only motion is computed per frame.
 
-```java
-BEAT_SENSITIVITY = 10           // Lower = more sensitive to quieter beats
-```
-
-Change in `SoundController.pde` in the `startBeatDetection()` method:
-- Lower values (5-8) for more responsive beat detection
-- Higher values (15-20) for less responsive, cleaner detection
-
-### Colors
-
-Change the global color constants to match your aesthetic:
-```java
-COLOR_GREENISH = color(250, 250, 255, ALPHA_VALUE - 110)  // Flower stems
-COLOR_YELLOWISH = color(190, 190, 100, ALPHA_VALUE)       // Flower cores
-```
-
-## Performance
-
-If you experience lag:
-
-1. **Reduce flower count** - Change `NUM_FLOWERS` to 200 or 100
-2. **Profile the bottleneck** - Comment out sections to find the slowest:
-   - FFT visualization (`renderFFTVisualization()`)
-   - Flowers (`flower.drawFlowers()`)
-   - Particles (`particleGenerator.drawParticles()`)
-
-Flower rendering is cached for performance (positions calculated once).
+If you need more speed: lower `PARTICLE_BUDGET`, `NUM_FLOWERS`, or raise
+`TRAIL_FADE`. `--debug` prints per-section timings (veil / flowers / particles
+/ ring / HUD) so you can see where the frame goes.
 
 ## Audio File
 
@@ -149,68 +167,37 @@ Flower rendering is cached for performance (positions calculated once).
 
 ## Extending the Project
 
-### Add a New Beat-Responsive Visual
-
-1. Add a query method to `SoundController`:
-   ```java
-   public boolean isMyNewBeat() {
-     return beat != null && someCondition();
-   }
-   ```
-
-2. Call it in `updateBeatDetectionState()`:
-   ```java
-   if (soundController.isMyNewBeat()) {
-     // Update your animation state
-   }
-   ```
-
-3. Add rendering code in `renderBeatVisualization()`
-
-### Add FFT-Based Color Shifting
-
-1. Query FFT data:
-   ```java
-   float lowFreq = soundController.getFrequencyBand(0);
-   float midFreq = soundController.getFrequencyBand(specSize/2);
-   ```
-
-2. Map to colors and apply to particles or flowers
-
-### Modify Particle Physics
-
-1. Add a new force type to `Particle.java`:
-   ```java
-   void applyRadialForce(float angle, float magnitude) {
-     // your implementation
-   }
-   ```
-
-2. Call it in `ParticleGenerator.drawParticles()` before `exist()` check
+- **New beat reaction:** add a branch in `updateAudio()` using
+  `soundController.isKickDetected()` / `isSnareDetected()` / `isHatDetected()`,
+  then draw it in the additive pass.
+- **New spectrum visual:** read `soundController.getBandEnergy(i)` or the coarse
+  `getBass()` / `getMid()` / `getTreble()` / `getLevel()`. Bands are already
+  auto-gained 0..1.
+- **New particle force:** add a method to `Particle` that modifies `acceleration`
+  (via `applyForce`) or `velocity`, and call it in
+  `ParticleGenerator.update()` before `p.update(friction)`.
 
 ## Troubleshooting
 
 **No audio playing:**
 - Check that `Audio/09 - High Low Middle.mp3` exists and is valid MP3
 - Verify Minim library is installed
-- Check Processing's console for errors
-
-**Particles not appearing:**
-- Press BACKSPACE to initialize sound system
-- Try dragging the mouse to manually create particles
+- Press BACKSPACE to (re)start audio
 
 **No beat detection:**
-- Beat sensitivity may be too high - lower `BEAT_SENSITIVITY` in code
+- Lower `BEAT_SENSITIVITY` (e.g. 6–8)
 - Ensure audio is playing and has distinct kick/snare patterns
 
-**Performance issues:**
-- Reduce `NUM_FLOWERS`
-- Check system CPU usage while running (may be system-limited)
+**Low frame rate:**
+- Lower `PARTICLE_BUDGET` or `NUM_FLOWERS`, raise `TRAIL_FADE`
+- Run with `--debug` and check which `ms[...]` section dominates
+- Make sure the renderer is JAVA2D (see Performance notes)
 
 ## Credits
 
 Created with Processing and the Minim audio library.
-Inspired by creative coding and generative art practices.
+v2 redesign inspired by Mario Klingemann's 2026 exhibition *Conflict of
+Interest* (SLEEK Art Space, Berlin).
 
 ## License
 

@@ -1,99 +1,116 @@
-// Renders procedurally generated flowers using Perlin noise
-// Performance: caches flower positions to avoid recalculating every frame
-// Flexibility: all visual properties can be parameterized
+// Procedurally generated flower field.
+// Depth-layered: far flowers are dim glow dots, near flowers carry petal
+// rosettes. Stems sway with the music; blooms open on kicks.
+// Positions and sizes are cached once; only motion is computed per frame.
 class Flower {
-  private ArrayList<Float> cachedPositions;
-  private ArrayList<Float> cachedStemSizes;
-  private boolean cached = false;
+  int count;
+  float[] x;
+  float[] depth;
+  float[] stemH;
+  float[] headR;
+  float[] phase;
+  float[] jitter;
+  float[] openness;
 
-  // Visual configuration
-  private color stemColor;
-  private color coreColor;
-  private float stemThickness;
-  private float stemBaseSize;
-  private float coreRadiusBase;
-  private float stemScaleFactor;
-  private float coreScaleFactor;
-  private int windowHeight;
-  private int flowerCount;
-
-  // Constructor with default visual style
   Flower() {
-    this(COLOR_GREENISH, COLOR_YELLOWISH, 2f, FLOWER_STEM_SIZE, FLOWER_CORE_RADIUS,
-         FLOWER_STEM_SCALE, FLOWER_CORE_SCALE, WINDOW_HEIGHT, NUM_FLOWERS);
+    this(NUM_FLOWERS);
   }
 
-  // Constructor with custom visual parameters
-  Flower(color stemColor, color coreColor, float stemThickness, float stemBaseSize,
-         float coreRadiusBase, float stemScaleFactor, float coreScaleFactor,
-         int windowHeight, int flowerCount) {
-    this.stemColor = stemColor;
-    this.coreColor = coreColor;
-    this.stemThickness = stemThickness;
-    this.stemBaseSize = stemBaseSize;
-    this.coreRadiusBase = coreRadiusBase;
-    this.stemScaleFactor = stemScaleFactor;
-    this.coreScaleFactor = coreScaleFactor;
-    this.windowHeight = windowHeight;
-    this.flowerCount = flowerCount;
-
-    cachedPositions = new ArrayList<Float>();
-    cachedStemSizes = new ArrayList<Float>();
+  Flower(int count) {
+    this.count = max(1, count);
+    x = new float[this.count];
+    depth = new float[this.count];
+    stemH = new float[this.count];
+    headR = new float[this.count];
+    phase = new float[this.count];
+    jitter = new float[this.count];
+    openness = new float[this.count];
     generateCache();
   }
 
-  // Pre-calculate all flower positions and stem sizes (one-time cost)
-  private void generateCache() {
-    cachedPositions.clear();
-    cachedStemSizes.clear();
-    for (int i = 0; i < flowerCount; i++) {
-      float position_x = noise(i) * 2000 - 600;
-      float stem_size = noise(position_x) * stemScaleFactor * stemBaseSize;
-      cachedPositions.add(position_x);
-      cachedStemSizes.add(stem_size);
+  // Pre-calculate all flower positions, sizes, depth and phases (one-time cost)
+  void generateCache() {
+    for (int i = 0; i < count; i++) {
+      float u = (i + 0.5f) / count;
+      x[i] = map(u, 0, 1, -50f, WINDOW_WIDTH + 50f) + (noise(i * 2.7f, 1.3f) - 0.5f) * 30f;
+      depth[i] = constrain(map(noise(i * 4.1f, 7.7f), 0.32f, 0.72f, 0.05f, 1f), 0.05f, 1f);
+      stemH[i] = (0.14f + 0.66f * depth[i]) * WINDOW_HEIGHT * (0.72f + 0.4f * noise(i * 9.1f, 3.3f));
+      headR[i] = (2.2f + 15f * depth[i]) * (0.78f + 0.55f * noise(i * 5.5f, 9.1f));
+      phase[i] = noise(i * 1.7f, 5.1f) * TWO_PI * 4f;
+      jitter[i] = noise(i * 6.6f, 2.2f);
+      openness[i] = 0.22f + 0.62f * depth[i];
     }
-    cached = true;
   }
 
-  // Draw a single stem (vertical line from bottom to top)
-  // Parameters allow customization of appearance
-  void drawStem(float x_start, float line_height) {
-    stroke(stemColor);
-    strokeWeight(stemThickness);
-    line(x_start, windowHeight, x_start, windowHeight - line_height);
-  }
-
-  // Draw a single core (ellipse at top of stem)
-  // Parameters allow customization of appearance
-  void drawCore(float stem_x, float top_of_stem) {
+  // Draw the whole field. Call under blendMode(BLEND): Java2D additive fills
+  // over large areas are very slow, normal alpha blending is ~10x cheaper.
+  // t: seconds, energy: bass 0..1, bloom: kick pulse 0..1
+  void drawFlowers(float t, float energy, float bloom) {
     noStroke();
-    fill(coreColor);
-    float scaled_radius = noise(stem_x + 0.5) * coreScaleFactor * coreRadiusBase;
-    ellipse(stem_x, windowHeight - top_of_stem, scaled_radius, coreRadiusBase);
-  }
+    for (int i = 0; i < count; i++) {
+      float d = depth[i];
+      float h = stemH[i] * (1f + 0.12f * energy * d);
+      float swayAmp = (1.6f + 8.5f * d) * (0.45f + 1.0f * energy);
+      float topX = x[i] + sin(t * 1.35f + phase[i]) * swayAmp;
+      float topY = WINDOW_HEIGHT - h;
 
-  // Draw one complete flower (stem + core)
-  void drawFlower(float position_x, float stem_size) {
-    drawStem(position_x, stem_size);
-    drawCore(position_x, stem_size);
-  }
+      // Stem: a leaning filled quad (rotated rect). Stroked lines and
+      // beginShape() are 10-40x slower than rect/ellipse in Java2D.
+      float theta = atan2(topX - x[i], h);
+      float w = 0.8f + 2.0f * d;
+      pushMatrix();
+      translate(x[i], WINDOW_HEIGHT + 2);
+      rotate(theta);
+      fill(withAlpha(lerpColor(cStem, cPollen, 0.1f + 0.3f * d), 30f + 78f * d));
+      rect(-w * 0.5f, -h, w, h);
+      popMatrix();
 
-  // Draw all flowers in the scene (uses cached positions)
-  void drawFlowers() {
-    if (!cached) generateCache();
-    for (int i = 0; i < cachedPositions.size(); i++) {
-      drawFlower(cachedPositions.get(i), cachedStemSizes.get(i));
+      color hc = lerpColor(cCore, cPollen, jitter[i] * 0.55f);
+      float r = headR[i] * (1f + 0.5f * bloom * (0.35f + 0.65f * d));
+      noStroke();
+
+      if (d >= FLOWER_NEAR) {
+        // Near flowers: 5-petal rosette + glowing core
+        int petals = 5;
+        float rot = phase[i] * 0.5f + t * 0.12f * (0.4f + jitter[i]);
+        float open = openness[i] * (0.75f + 0.45f * bloom + 0.25f * energy);
+        pushMatrix();
+        translate(topX, topY);
+        rotate(rot);
+        fill(withAlpha(lerpColor(hc, cHot, 0.4f), 150f + 60f * d));
+        for (int p = 0; p < petals; p++) {
+          float a = TWO_PI * p / petals;
+          float px = cos(a) * r * 0.72f * open;
+          float py = sin(a) * r * 0.72f * open;
+          ellipse(px, py, r * 1.15f * open, r * 0.62f * open);
+        }
+        popMatrix();
+        noStroke();
+        fill(withAlpha(cPollen, 205f + 40f * d));
+        ellipse(topX, topY, r * 0.6f, r * 0.6f);
+      } else {
+        // Far flowers: soft glow dot
+        fill(withAlpha(hc, 50f + 70f * d));
+        ellipse(topX, topY, r * 2.2f, r * 2.2f);
+      }
     }
   }
 
-  // Setters for runtime customization
-  void setStemColor(color c) { stemColor = c; }
-  void setCoreColor(color c) { coreColor = c; }
-  void setStemThickness(float t) { stemThickness = t; }
-  void setFlowerCount(int count) {
-    if (count != flowerCount) {
-      flowerCount = count;
-      cached = false;  // Regenerate cache with new count
-    }
+  // Helpers for pollen emission (the particle generator spawns motes at flower heads)
+  int randomIndex() {
+    return (int) random(count);
+  }
+
+  float headX(int i) {
+    return x[constrain(i, 0, count - 1)];
+  }
+
+  float headY(int i) {
+    return WINDOW_HEIGHT - stemH[constrain(i, 0, count - 1)];
+  }
+
+  color headColor(int i) {
+    int k = constrain(i, 0, count - 1);
+    return lerpColor(cCore, cPollen, jitter[k] * 0.55f);
   }
 }

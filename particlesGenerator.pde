@@ -1,88 +1,94 @@
+// Manages the pollen swarm: spawning (flower heads, mouse), forces
+// (flow field, anchor attraction, shockwaves, treble shimmer) and rendering.
 class ParticleGenerator {
   // References to shared state
-  ArrayList particles;    // List of all active particles (shared with main sketch)
-  Particle a;             // Reference to anchor particle (shared with main sketch)
+  ArrayList<Particle> particles;  // All active particles (shared with main sketch)
+  Particle a;                     // Anchor particle (shared with main sketch)
 
   // Configuration: physics parameters (can be modified at runtime)
   float friction;
   float attractionStrength;
   float minDistance;
-  float mouseSensitivity;  // Threshold for creating particles on mouse movement
+  float flowStrength;             // Curl-noise steering force
+  float flowTime;                 // Slowly advancing 3rd noise axis
 
-  // Constructor with default configuration
-  ParticleGenerator(ArrayList particles, Particle particle) {
-    this(particles, particle, PARTICLE_FRICTION, PARTICLE_ATTRACTION_STRENGTH,
-         PARTICLE_MIN_DISTANCE, 0.0001);
-  }
-
-  // Constructor with custom configuration
-  ParticleGenerator(ArrayList particles, Particle particle, float friction,
-                    float attractionStrength, float minDistance, float mouseSensitivity) {
+  ParticleGenerator(ArrayList<Particle> particles, Particle particle) {
     this.particles = particles;
     this.a = particle;
-    this.friction = friction;
-    this.attractionStrength = attractionStrength;
-    this.minDistance = minDistance;
-    this.mouseSensitivity = mouseSensitivity;
+    this.friction = PARTICLE_FRICTION;
+    this.attractionStrength = PARTICLE_ATTRACTION_STRENGTH;
+    this.minDistance = PARTICLE_MIN_DISTANCE;
+    this.flowStrength = FLOW_STRENGTH;
+    this.flowTime = 0;
   }
 
-  // Update and render all particles each frame
-  void drawParticles(ArrayList particles) {
-    // Create new particle at mouse if it moved significantly
-    if (abs(mouseX - pmouseX) > mouseSensitivity)
-      particles.add(new Particle());
+  // Spawn, simulate and draw all particles for one frame
+  void update() {
+    flowTime += 0.004f;
 
-    // Physics update: apply forces and update state
+    // 1. Ambient pollen: motes rise from random flower heads,
+    //    faster when the music is loud
+    int spawn = POLLEN_PER_FRAME + (int)(level * 9f);
+    for (int i = 0; i < spawn && particles.size() < PARTICLE_BUDGET; i++) {
+      int k = flower.randomIndex();
+      Particle p = new Particle(flower.headX(k) + random(-4f, 4f),
+        flower.headY(k) + random(-4f, 4f), flower.headColor(k));
+      p.velocity.set(random(-0.4f, 0.4f), random(-1.2f, -0.2f));
+      p.decay = random(0.0025f, 0.0045f);
+      particles.add(p);
+    }
+
+    // 2. Mouse drag trail
+    if (mousePressed && dist(mouseX, mouseY, pmouseX, pmouseY) > 1.5f
+        && particles.size() < PARTICLE_BUDGET) {
+      Particle p = new Particle(mouseX, mouseY, cPollen);
+      p.velocity.set(mouseX - pmouseX, mouseY - pmouseY);
+      p.decay = random(0.004f, 0.007f);
+      p.size = random(1.6f, 3.2f);
+      particles.add(p);
+    }
+
+    // 3. Forces + integrate + render (reverse loop so removal is safe)
     for (int i = particles.size() - 1; i >= 0; i--) {
-      Particle p = (Particle) particles.get(i);
+      Particle p = particles.get(i);
+      if (p.fixed) {
+        p.update(friction);
+        continue;
+      }
 
-      // 1. Dissipative force (friction): removes kinetic energy
-      //    Magnitude proportional to velocity, opposing direction
-      //    Effect: particles slow down over time
-      p.applyDissipativeForce(p, friction);
+      p.applyFlowField(flowTime, flowStrength * (0.35f + 1.3f * level));
+      p.applyAttractiveForce(a, p, attractionStrength * (0.8f + 0.7f * bass), minDistance);
 
-      // 2. Attractive force (gravity-like): pulls toward anchor particle
-      //    Magnitude inversely proportional to distance squared
-      //    Effect: particles orbit/spiral toward center point
-      p.applyAttractiveForce(this.a, p, attractionStrength, minDistance);
+      // High-frequency shimmer
+      if (treble > 0.02f) {
+        p.velocity.x += random(-1f, 1f) * treble * 0.8f;
+        p.velocity.y += random(-1f, 1f) * treble * 0.8f;
+      }
 
-      // Update particle state (velocity, position) and render
-      if (!p.exist())
+      // Shockwave pushes
+      for (int w = 0; w < waves.size(); w++) {
+        waves.get(w).applyTo(p);
+      }
+
+      p.update(friction);
+
+      if (p.life <= 0f || p.location.x < -60f || p.location.x > WINDOW_WIDTH + 60f
+          || p.location.y < -60f || p.location.y > WINDOW_HEIGHT + 60f) {
         particles.remove(i);
+      } else {
+        p.display();
+      }
     }
   }
 
-  // Setters for runtime configuration (allows tuning without restarting)
-  void setFriction(float f) {
-    friction = f;
-  }
+  // Setters for runtime configuration
+  void setFriction(float f) { friction = f; }
+  void setAttractionStrength(float s) { attractionStrength = s; }
+  void setMinDistance(float d) { minDistance = d; }
+  void setFlowStrength(float s) { flowStrength = s; }
 
-  void setAttractionStrength(float s) {
-    attractionStrength = s;
-  }
-
-  void setMinDistance(float d) {
-    minDistance = d;
-  }
-
-  void setMouseSensitivity(float s) {
-    mouseSensitivity = s;
-  }
-
-  // Getters for reading current configuration
-  float getFriction() {
-    return friction;
-  }
-
-  float getAttractionStrength() {
-    return attractionStrength;
-  }
-
-  float getMinDistance() {
-    return minDistance;
-  }
-
-  float getMouseSensitivity() {
-    return mouseSensitivity;
-  }
+  float getFriction() { return friction; }
+  float getAttractionStrength() { return attractionStrength; }
+  float getMinDistance() { return minDistance; }
+  float getFlowStrength() { return flowStrength; }
 }
