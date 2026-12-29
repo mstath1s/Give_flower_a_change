@@ -1,5 +1,5 @@
 // Manages the pollen swarm: spawning (flower heads, mouse), forces
-// (flow field, anchor attraction, shockwaves, treble shimmer) and rendering.
+// (flow field, wind, anchor attraction, shockwaves, treble shimmer) and rendering.
 // Strong kicks turn some of the pollen being born into honey.
 class ParticleGenerator {
   // References to shared state
@@ -65,9 +65,11 @@ class ParticleGenerator {
         continue;
       }
 
+      float w = wind.at(p.location.x);
       if (p.honey) {
-        p.applyHoneyGravity(HONEY_GRAVITY);
+        p.applyHoneyGravity(HONEY_GRAVITY, w);
       } else {
+        p.applyWind(w, POLLEN_WIND);
         applyPollenForces(p);
       }
 

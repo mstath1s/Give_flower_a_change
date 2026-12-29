@@ -67,9 +67,47 @@ final float CLOCK_X = WINDOW_WIDTH * 0.745f;
 final float CLOCK_Y = 104f;
 final float CLOCK_R = 50f;
 
+// Wind: a breeze and gusts. Field strengths are in units of a full gust.
+final float BASE_WIND = 0.2f;          // slow breeze, wandering left and right
+final float EDDY_WIND = 0.15f;         // unevenness carried along by the breeze
+final float GUST_SPEED_MIN = 1150f;    // px/s: the front crosses the field in < 1 s
+final float GUST_SPEED_MAX = 1450f;
+final float GUST_LEAD = 90f;           // px, steep face of the gust
+final float GUST_TAIL = 320f;          // px, slower release behind the front
+final float GUST_COOLDOWN = 5f;        // seconds; leaves room to swing back and settle
+final float AUTO_GUST_MIN = 6f;        // seconds between gusts while the music is calm
+final float AUTO_GUST_MAX = 12f;
+final float CALM_LEVEL = 0.18f;        // audio level below which the wind acts alone
+
+// Flower springs. Unit inertia, so torques are in rad/s^2.
+final float STEM_STIFFNESS = 40f;      // k: about 1 Hz; +-20% per flower
+final float STEM_DAMPING = 2.6f;       // c: underdamped, settles in about 2 s
+final float TIP_STIFFNESS = 30f;       // the lighter spring that makes stems whip
+final float TIP_DAMPING = 4f;
+final float WIND_LEVER = 11f;          // torque of a full gust on the biggest flower
+final float TIP_LEVER = 0.25f;         // share of that torque felt by the tip itself
+final float REST_LEAN = 0.05f;         // max rest angle, radians
+final float STEM_ELBOW = 0.62f;        // where the tip segment starts, 0 root .. 1 head
+final float FLUTTER_ANGLE = 0.34f;     // petal flutter in a full gust, radians
+final float FLUTTER_HZ = 1.2f;         // flutter rate in still air, and what wind adds
+final float FLUTTER_HZ_GAIN = 5.5f;
+
+// Wind on everything airborne (px/frame^2 in a full gust), and on the ants
+final float POLLEN_WIND = 0.24f;
+final float HONEY_WIND = 0.16f;
+final float ANT_HUNKER = 0.4f;         // ants sit out any wind stronger than this
+
+// The title block: petals never blow over it
+final float HUD_RIGHT = 236f;
+final float HUD_BOTTOM = 78f;
+
 // Audio / beats
 final int BEAT_SENSITIVITY = 10;
 final int NUM_BANDS = 64;              // log-spaced spectrum bands
+final int ONSET_LOW_BAND = 8;          // gusts listen to the mids and highs only
+final float ONSET_FLOOR = 0.26f;       // average band rise of a strong hit (~1 in 100 frames)
+final float ONSET_FULL = 0.50f;        // rise that makes a full-strength gust
+final float ONSET_RATIO = 4f;          // a hit must also be this many times the recent mean
 
 // ==================== GLOBAL STATE ====================
 
@@ -89,6 +127,7 @@ float mouseAttention = 0;              // 0 = eyes wander, 1 = eyes follow the m
 float mouseMovedAt = -100;
 
 // Visual systems
+Wind wind;
 Flower flower;
 Particle anchor;                       // fixed attractor at the heart of the garden
 ArrayList<Particle> particles;
@@ -156,6 +195,7 @@ void setup() {
   particles.add(anchor);
 
   particleGenerator = new ParticleGenerator(particles, anchor);
+  wind = new Wind();
   flower = new Flower(NUM_FLOWERS);
 
   soundController = new SoundController(this);
@@ -176,6 +216,7 @@ void draw() {
 
   updatePalette();
   updateAudio();
+  wind.update(dt, soundController.getGustOnset());
   updateWaves();
   updateSlices();
   updateAwareness();
@@ -189,6 +230,7 @@ void draw() {
   long n1 = System.nanoTime();
 
   // 2. Flowers in normal blend (Java2D additive fills are slow on large areas)
+  flower.updateSway(dt);
   drawAnchorHalo();
   drawAnchorSun();
   meltingClock.display(melt);
@@ -225,7 +267,7 @@ void draw() {
       + " fps=" + nf(frameRate, 2, 1)
       + " bass=" + nf(bass, 1, 2) + " mid=" + nf(mid, 1, 2)
       + " treble=" + nf(treble, 1, 2) + " level=" + nf(level, 1, 2)
-      + " melt=" + nf(melt, 1, 2)
+      + " melt=" + nf(melt, 1, 2) + " wind=" + nf(wind.at(width / 2f), 1, 2)
       + " particles=" + particles.size() + " honey=" + countHoney() + " ants=" + ants.size()
       + " k=" + nf(kickPulse, 1, 2) + " s=" + nf(snarePulse, 1, 2) + " h=" + nf(hatPulse, 1, 2)
       + " ms[v=" + nf((float)(accVeil / accCount), 1, 2)
@@ -710,6 +752,7 @@ class GlitchSlice {
 // Three dots marching along the horizon: abdomen, thorax, head
 class Ant {
   float x, speed, scale, gait;
+  boolean hunkered;                    // flat against the ground until the gust is over
   int dir;                             // 1 = marching right, -1 = marching left
 
   Ant(int dir) {
@@ -721,18 +764,21 @@ class Ant {
   }
 
   boolean update(float seconds) {
+    hunkered = abs(wind.at(x)) > ANT_HUNKER;
+    if (hunkered) return true;
     x += dir * speed * seconds;
     gait += speed * 0.28f * seconds;
     return x > -20f && x < WINDOW_WIDTH + 20f;
   }
 
   void display() {
-    float y = HORIZON_Y + 2f;
-    float bob = 0.7f * sin(gait);
+    float y = HORIZON_Y + (hunkered ? 3f : 2f);
+    float bob = hunkered ? 0f : 0.7f * sin(gait);
+    float tall = scale * (hunkered ? 0.7f : 1f);
     fill(withAlpha(cInk, 250f));
-    ellipse(x - dir * 6.4f * scale, y - bob * 0.5f, 6.4f * scale, 5.0f * scale);
-    ellipse(x, y + bob * 0.4f, 3.8f * scale, 3.4f * scale);
-    ellipse(x + dir * 5.0f * scale, y - bob, 4.4f * scale, 4.0f * scale);
+    ellipse(x - dir * 6.4f * scale, y - bob * 0.5f, 6.4f * scale, 5.0f * tall);
+    ellipse(x, y + bob * 0.4f, 3.8f * scale, 3.4f * tall);
+    ellipse(x + dir * 5.0f * scale, y - bob, 4.4f * scale, 4.0f * tall);
   }
 }
 

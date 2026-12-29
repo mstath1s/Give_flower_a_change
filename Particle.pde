@@ -1,9 +1,10 @@
 // A single glowing mote of pollen.
 // Physics: velocity-integrated with acceleration forces (attraction to the
-// anchor, curl-noise flow, shockwave pushes). Rendering: one soft additive dot;
+// anchor, curl-noise flow, wind, shockwave pushes). Rendering: one soft additive dot;
 // brightness follows the remaining life.
 // Honey is the same mote with gravity on: heavier, slower, amber. It falls
-// straight, and the persistent canvas paints it as a vertical drip.
+// straight in still air, leans in the wind, and the persistent canvas paints it
+// as a drip.
 class Particle {
   // Physics state
   PVector location;       // Position in 2D space
@@ -67,6 +68,11 @@ class Particle {
     acceleration.y += vy / mass;
   }
 
+  // Wind pushes sideways only; w is the field at this mote (see Wind)
+  void applyWind(float w, float strength) {
+    acceleration.x += w * strength / mass;
+  }
+
   // Attractive force toward the anchor (inverse-square, clamped distance)
   void applyAttractiveForce(Particle center, Particle target, float strength, float minDistance) {
     PVector direction = PVector.sub(center.location, target.location);
@@ -87,9 +93,10 @@ class Particle {
     velocity.mult(0.45f);
   }
 
-  // Honey falls and loses its sideways drift; on the ground it stops, and what
-  // is left of its life drains quickly while it spreads
-  void applyHoneyGravity(float gravity) {
+  // Honey falls and loses its sideways drift. Wind shear leans the drip: the air
+  // is still at the ground and moves fastest up high. On the ground it stops,
+  // and what is left of its life drains quickly while it spreads
+  void applyHoneyGravity(float gravity, float w) {
     if (location.y >= HORIZON_Y - 2f) {
       location.y = HORIZON_Y - 2f;
       velocity.set(0, 0);
@@ -98,6 +105,7 @@ class Particle {
     }
     acceleration.y += gravity;
     velocity.x *= 0.93f;
+    applyWind(w * (1f - location.y / HORIZON_Y), HONEY_WIND);
   }
 
   // Integrate forces, apply friction, advance life

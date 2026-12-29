@@ -1,8 +1,9 @@
 // Procedurally generated flower field.
 // Depth-layered: far flowers are dim glow dots rooted on the horizon, near
 // flowers are petal rosettes rooted in the foreground, and their cores are
-// eyes. Stems sway with the music, blooms open on kicks, everything sags with
-// the global `melt`.
+// eyes. Blooms open on kicks, everything sags with the global `melt`.
+// Every flower is a pair of damped springs driven by the wind: the stem leans
+// and swings back, and its lighter tip lags behind and whips.
 // Positions, sizes and paint order are cached once; only motion is per frame.
 class Flower {
   final int PETALS = 5;
@@ -17,7 +18,18 @@ class Flower {
   float[] phase;
   float[] jitter;
   float[] openness;
+  float[] stiffness;      // stem spring k, +-20% so neighbours fall out of step
+  float[] areaLever;      // torque per unit of wind: big near heads catch more
+  float[] restAngle;      // the lean each flower returns to
   int[] order;            // far-to-near paint order, so eyes are never buried
+
+  // Spring state. Angles are radians from vertical, + leans right
+  float[] swayAngle;
+  float[] swayVel;
+  float[] tipAngle;
+  float[] tipVel;
+  float[] windLocal;      // wind at the head this frame
+  float[] flutterPhase;   // accumulated, so a changing rate never jumps
 
   // Live head positions (pollen and honey leave from where the head really is)
   float[] liveX;
@@ -45,6 +57,15 @@ class Flower {
     phase = new float[this.count];
     jitter = new float[this.count];
     openness = new float[this.count];
+    stiffness = new float[this.count];
+    areaLever = new float[this.count];
+    restAngle = new float[this.count];
+    swayAngle = new float[this.count];
+    swayVel = new float[this.count];
+    tipAngle = new float[this.count];
+    tipVel = new float[this.count];
+    windLocal = new float[this.count];
+    flutterPhase = new float[this.count];
     order = new int[this.count];
     liveX = new float[this.count];
     liveY = new float[this.count];
@@ -68,6 +89,11 @@ class Flower {
       phase[i] = noise(i * 1.7f, 5.1f) * TWO_PI * 4f;
       jitter[i] = noise(i * 6.6f, 2.2f);
       openness[i] = 0.22f + 0.62f * d;
+      stiffness[i] = STEM_STIFFNESS * random(0.8f, 1.2f);
+      areaLever[i] = WIND_LEVER * lerp(0.3f, 1f, d);
+      restAngle[i] = random(-REST_LEAN, REST_LEAN);
+      swayAngle[i] = tipAngle[i] = restAngle[i];
+      flutterPhase[i] = phase[i];
       liveX[i] = x[i];
       liveY[i] = rootY[i] - stemH[i];
       blinkStart[i] = -10f;
@@ -104,26 +130,52 @@ class Flower {
     }
   }
 
-  private float swayedTopX(int i, float t, float energy) {
-    float swayAmp = (1.6f + 8.5f * depth[i]) * (0.45f + 1.0f * energy);
-    return x[i] + sin(t * 1.35f + phase[i]) * swayAmp;
+  // Damped pendulums, semi-implicit Euler (stable far beyond the clamped dt).
+  // The stem is driven by the wind; the tip chases the stem on its own spring.
+  void updateSway(float seconds) {
+    for (int i = 0; i < count; i++) {
+      float w = wind.at(liveX[i]);
+      windLocal[i] = w;
+
+      float torque = w * areaLever[i]
+        - stiffness[i] * (swayAngle[i] - restAngle[i]) - STEM_DAMPING * swayVel[i];
+      swayVel[i] += torque * seconds;
+      swayAngle[i] += swayVel[i] * seconds;
+
+      float tipTorque = w * areaLever[i] * TIP_LEVER
+        - TIP_STIFFNESS * (tipAngle[i] - swayAngle[i]) - TIP_DAMPING * tipVel[i];
+      tipVel[i] += tipTorque * seconds;
+      tipAngle[i] += tipVel[i] * seconds;
+
+      flutterPhase[i] += TWO_PI * (FLUTTER_HZ + FLUTTER_HZ_GAIN * abs(w)) * seconds;
+    }
   }
 
-  // Far flowers: one leaning stem and one soft dot that melts into a drip
+  // Lowest allowed y for a head of radius `extent`, so that it stays clear of
+  // the title block. The limit ramps off at 45 degrees: no jump at the edge.
+  private float clearOfHud(float hx, float hy, float extent) {
+    float gap = max(0f, hx - extent - HUD_RIGHT);
+    return max(hy, HUD_BOTTOM + extent - gap);
+  }
+
+  // Far flowers: a two-segment stem and one soft dot that melts into a drip
   private void drawFarFlower(int i, float t, float energy, float bloom, float m) {
     float d = depth[i];
     float r = headR[i] * (1f + 0.5f * bloom * (0.35f + 0.65f * d));
     float h = stemH[i] * (1f + 0.12f * energy * d) * (1f - 0.10f * m);
-    float topX = swayedTopX(i, t, energy);
+    float elbowX = x[i] + sin(swayAngle[i]) * h * STEM_ELBOW;
+    float elbowY = rootY[i] - cos(swayAngle[i]) * h * STEM_ELBOW;
+    float topX = elbowX + sin(tipAngle[i]) * h * (1f - STEM_ELBOW);
     float dotW = r * 1.7f * (1f - 0.18f * m);
     float dotH = r * 1.7f * (1f + 0.85f * m);
     // The drip hangs from the head but never crosses the horizon
-    float topY = min(rootY[i] - h, HORIZON_Y - dotH);
+    float topY = min(elbowY - cos(tipAngle[i]) * h * (1f - STEM_ELBOW), HORIZON_Y - dotH);
     liveX[i] = topX;
     liveY[i] = topY;
 
     fill(withAlpha(lerpColor(cStem, cBg, 0.45f - 0.5f * d), 34f + 70f * d));
-    limb(x[i], rootY[i], topX, topY, 0.8f + 1.6f * d);
+    limb(x[i], rootY[i], elbowX, elbowY, 0.8f + 1.6f * d);
+    limb(elbowX, elbowY, topX, topY, 0.8f + 1.6f * d);
     fill(withAlpha(lerpColor(cStem, headColor(i), 0.25f + 0.9f * d), 46f + 60f * d));
     ellipse(topX, topY + dotH * 0.32f * m, dotW, dotH);
   }
@@ -135,35 +187,47 @@ class Flower {
     float h = stemH[i] * (1f + 0.10f * energy * d) * (1f - 0.09f * m);
     float side = jitter[i] > 0.5f ? 1f : -1f;
     float bow = side * m * (16f + 26f * d);
-    float topX = swayedTopX(i, t, energy) + bow;
-    float topY = rootY[i] - h;
+    float open = openness[i] * (0.80f + 0.40f * bloom + 0.25f * energy);
+
+    // Root -> elbow -> head. The melt bow is added on top of the wind: the
+    // elbow bulges away from the side the head droops to.
+    float tilt = tipAngle[i];
+    float elbowX = x[i] + sin(swayAngle[i]) * h * STEM_ELBOW - bow;
+    float elbowY = rootY[i] - cos(swayAngle[i]) * h * STEM_ELBOW;
+    float topX = elbowX + sin(tilt) * h * (1f - STEM_ELBOW) + 2f * bow;
+    float topY = elbowY - cos(tilt) * h * (1f - STEM_ELBOW);
+    // Reach of the longest petal, or of the eye while the petals are closed
+    float extent = r * max(0.8f, open * (1.5f + 1.65f * m));
+    topY = clearOfHud(topX, topY, extent);
     liveX[i] = topX;
     liveY[i] = topY;
 
-    // Stem: a quadratic curve in STEM_LIMBS rects, bulging away from the droop
+    // Stem: a quadratic curve in STEM_LIMBS rects. With the elbow as control
+    // point it leaves the root along the base segment and meets the head along
+    // the tip segment, so the two-spring chain bends without a visible joint.
     float w = 1.0f + 2.2f * d;
-    float bendX = lerp(x[i], topX, 0.5f) - bow * 1.5f;
-    float bendY = rootY[i] - h * 0.62f;
     fill(withAlpha(lerpColor(cStem, cPollen, 0.12f * d), 70f + 60f * d));
     float ax = x[i], ay = rootY[i];
     for (int s = 1; s <= STEM_LIMBS; s++) {
       float u = s / (float) STEM_LIMBS;
       float v = 1f - u;
-      float bx = v * v * x[i] + 2f * u * v * bendX + u * u * topX;
-      float by = v * v * rootY[i] + 2f * u * v * bendY + u * u * topY;
+      float bx = v * v * x[i] + 2f * u * v * elbowX + u * u * topX;
+      float by = v * v * rootY[i] + 2f * u * v * elbowY + u * u * topY;
       limb(ax, ay, bx, by, w);
       ax = bx;
       ay = by;
     }
 
-    // Petals: gravity rotates each one toward straight-down in proportion to
-    // how sideways it points, then stretches the hanging ones
-    float rot = phase[i] * 0.5f + t * 0.12f * (0.4f + jitter[i]);
-    float open = openness[i] * (0.80f + 0.40f * bloom + 0.25f * energy);
+    // Petals: they tilt with the head and flutter, each out of phase with the
+    // next, harder and faster as the wind rises. Then gravity rotates each one
+    // toward straight-down in proportion to how sideways it points, and
+    // stretches the hanging ones
+    float rot = phase[i] * 0.5f + t * 0.12f * (0.4f + jitter[i]) + tilt;
+    float flutter = FLUTTER_ANGLE * min(1f, abs(windLocal[i]));
     color petal = petalColor(i);
     fill(withAlpha(petal, 175f + 50f * d));
     for (int p = 0; p < PETALS; p++) {
-      float a = rot + TWO_PI * p / PETALS;
+      float a = rot + TWO_PI * p / PETALS + flutter * sin(flutterPhase[i] + p * 2.4f);
       a += 1.05f * m * cos(a);
       float hang = max(0f, sin(a));
       float len = r * 1.25f * open * (1f + m * (0.25f + 1.15f * hang));
@@ -179,7 +243,11 @@ class Flower {
     }
 
     updateGaze(i, t, topX, topY);
-    drawEye(i, t, topX, topY + r * 0.16f * m, r, petal, m);
+    pushMatrix();
+    translate(topX, topY + r * 0.16f * m);
+    rotate(tilt);
+    drawEye(i, t, tilt, r, petal, m);
+    popMatrix();
   }
 
   // ==================== EYES ====================
@@ -213,23 +281,26 @@ class Flower {
 
   // At most three ellipses. Open: sclera, iris, pupil. Nearly shut: petal
   // coloured lid, the remaining slit of sclera, one dark disc.
-  private void drawEye(int i, float t, float ex, float ey, float r, color petal, float m) {
+  // Drawn at the origin of the head's own frame, tilted by `tilt`; the gaze is
+  // turned back by the same angle, so a swaying eye still looks at its target.
+  private void drawEye(int i, float t, float tilt, float r, color petal, float m) {
     float lid = lidOpenness(i, t);
     float ew = r * EYE_SIZE * (1f + 0.10f * caught);
     float eh = ew * (0.80f + 0.14f * caught + 0.22f * m);
     float slit = eh * lid;
     float iris = ew * 0.56f;
-    float ix = ex + gazeX[i] * (ew - iris) * 0.42f;
-    float iy = ey + gazeY[i] * max(0f, slit - iris) * 0.42f;
+    float c = cos(tilt), s = sin(tilt);
+    float ix = (gazeX[i] * c + gazeY[i] * s) * (ew - iris) * 0.42f;
+    float iy = (gazeY[i] * c - gazeX[i] * s) * max(0f, slit - iris) * 0.42f;
     boolean nearlyShut = lid < 0.6f;
 
     if (nearlyShut) {
       fill(withAlpha(lerpColor(petal, cInk, 0.16f), 235f));
-      ellipse(ex, ey, ew * 1.04f, eh * 1.04f);
+      ellipse(0, 0, ew * 1.04f, eh * 1.04f);
       if (lid < 0.06f) return;
     }
     fill(withAlpha(cPollen, 240f));
-    ellipse(ex, ey, ew, slit);
+    ellipse(0, 0, ew, slit);
 
     color irisCol = jitter[i] > 0.5f ? cCool : lerpColor(cCool, cStem, 0.55f);
     fill(withAlpha(nearlyShut ? lerpColor(irisCol, cInk, 0.6f) : irisCol, 245f));

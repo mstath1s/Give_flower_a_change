@@ -16,6 +16,11 @@ class SoundController {
   private float[] bandPeak = new float[NUM_BANDS];   // auto-gain per band
   private float bass = 0, mid = 0, treble = 0, level = 0;
 
+  // Mid/treble onset detector (spectral flux), used to trigger gusts
+  private float[] bandPrev = new float[NUM_BANDS];
+  private float fluxMean = 0;                        // running average of the flux
+  private float gustOnset = 0;
+
   SoundController(PApplet parent) {
     this.parent = parent;
   }
@@ -65,9 +70,11 @@ class SoundController {
 
   // FFT analysis: compute log-spaced bands + coarse energies
   void updateFFTAnalysis() {
+    gustOnset = 0f;
     if (fft == null || player == null || !isPlaying) return;
     fft.forward(player.mix);
 
+    float flux = 0f;
     int specSize = fft.specSize();
     for (int i = 0; i < NUM_BANDS; i++) {
       float frac = i / (float)(NUM_BANDS - 1);
@@ -79,13 +86,27 @@ class SoundController {
       bandPeak[i] = max(v, bandPeak[i] * 0.9995f);
       float norm = constrain(v / max(bandPeak[i], 1.0f), 0f, 1f);
       bandEnergy[i] = max(norm, bandEnergy[i] * 0.88f);   // fast attack, slow release
+      if (i >= ONSET_LOW_BAND) flux += max(0f, norm - bandPrev[i]);
+      bandPrev[i] = norm;
     }
+    updateGustOnset(flux / (NUM_BANDS - ONSET_LOW_BAND));
 
     bass = avgBands(0, 6);
     mid = avgBands(8, 30);
     treble = avgBands(32, NUM_BANDS - 1);
     level = constrain((bass * 0.5f + mid * 0.35f + treble * 0.15f), 0f, 1f);
   }
+
+  // An onset is a frame in which the mids and highs rise together, far faster
+  // than they have on average over the last second or so
+  private void updateGustOnset(float flux) {
+    float threshold = max(ONSET_FLOOR, fluxMean * ONSET_RATIO);
+    if (flux > threshold) gustOnset = constrain(map(flux, ONSET_FLOOR, ONSET_FULL, 0f, 1f), 0.01f, 1f);
+    fluxMean = lerp(fluxMean, flux, 0.02f);
+  }
+
+  // Strength 0..1 of a strong mid/treble onset in this frame, 0 = none
+  float getGustOnset() { return gustOnset; }
 
   private float avgBands(int lo, int hi) {
     lo = constrain(lo, 0, NUM_BANDS - 1);

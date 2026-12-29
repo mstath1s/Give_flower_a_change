@@ -23,6 +23,10 @@ piece watches the visitor.**
 - **Ants** — hats send out three-dot ants along the horizon, never more than 8.
 - **Melting clock** — the outer arc is the dial, the inner arc is the time left
   in the track, and the hand is the playback position.
+- **Wind** — a breeze wanders over the garden, and strong mid/treble hits (or a
+  long quiet) send a gust across it in under a second. Each flower is a pair of
+  damped springs, so it leans, whips, swings back and settles at its own pace.
+  Pollen is swept along, honey drips lean, and the ants hunker down.
 - **Kept from v2** — 180 depth-layered flowers, up to 650 pollen motes on a
   curl-noise flow, shockwaves, glitch slices, sparkles, the 64-band radial
   spectrum, and a canvas that erodes instead of clearing.
@@ -120,16 +124,28 @@ Audio starts automatically when the sketch opens.
   jitter, and a far-to-near paint order
 - Depth mapping spreads flowers across the full range (`noise` centred at 0.5
   mapped through `map(n, 0.32, 0.72, 0.05, 1)`)
-- Far flowers: one leaning stem and one glow dot, rooted near the horizon
-- Near flowers: bowed stem (4 short limbs), 5 petals that gravity turns downward
-  with `melt`, and an eye
+- `updateSway()` integrates two damped springs per flower: the stem, driven by the
+  wind, and a lighter tip that chases the stem and whips
+- Far flowers: a two-segment stem and one glow dot, rooted near the horizon
+- Near flowers: the same root-elbow-head chain drawn as a smooth curve (4 short
+  limbs), 5 fluttering petals that gravity turns downward with `melt`, and an eye
+  that tilts with the head but keeps its gaze on its target
+- `clearOfHud()` keeps blown heads off the title block
 - `updateGaze()` eases each eye toward the anchor, the mouse or a private wander;
   `lidOpenness()` is the blink curve; `drawEye()` never uses more than 3 ellipses
 - `limb()` draws every stem, clock segment and hand as one rotated rect
 
+**Wind.pde** — the wind field
+- `at(x)`: signed wind at a column, 1 = a full gust. Breeze + drifting eddies +
+  at most one gust wavefront (steep face, long tail)
+- `update()`: moves the front and schedules gusts from onsets or, when the music
+  is calm, from a 6–12 s timer. `--debug` logs each one:
+  `gust t=<s> dir=<+1/-1> strength=<0..1>`
+
 **Particle.pde** — one pollen mote
 - Position/velocity/acceleration + remaining `life` and per-frame `decay`
-- Forces: `applyFlowField` (curl of 3D Perlin potential), `applyAttractiveForce`
+- Forces: `applyFlowField` (curl of 3D Perlin potential), `applyWind`,
+  `applyAttractiveForce`
   (inverse-square to the anchor, min-distance clamped), direct velocity pushes
   from shockwaves and treble shimmer
 - `makeHoney()` / `applyHoneyGravity()`: the same mote with gravity on, pooling
@@ -146,6 +162,7 @@ Audio starts automatically when the sketch opens.
 - Minim playback, FFT (log-spaced 64 bands with per-band auto-gain and slow
   release), coarse `bass`/`mid`/`treble`/`level` energies
 - BeatDetect queries (kick/snare/hat)
+- `getGustOnset()`: strong mid/treble onsets by spectral flux over bands 8–63
 - Position/length for the HUD progress bar
 
 **Give_flower_a_change.pde** — main sketch
@@ -190,6 +207,19 @@ HONEY_GRAVITY = 0.075
 ANT_BUDGET = 8                   // Max ants alive
 ANT_INTERVAL = 0.9               // Min seconds between two ants
 CLOCK_X / CLOCK_Y / CLOCK_R      // Clock position and radius
+
+BASE_WIND / EDDY_WIND            // 0.2 / 0.15: breeze, in units of a full gust
+GUST_SPEED_MIN / MAX             // 1150 / 1450 px/s
+GUST_LEAD / GUST_TAIL            // 90 / 320 px: steep face, long release
+GUST_COOLDOWN = 5                // Min seconds between two gusts
+AUTO_GUST_MIN / AUTO_GUST_MAX    // 6 / 12 s between gusts in calm music
+STEM_STIFFNESS / STEM_DAMPING    // 40 / 2.6: about 1 Hz, settles in about 2 s
+TIP_STIFFNESS / TIP_DAMPING      // 30 / 4: the whip
+WIND_LEVER = 11                  // How hard the wind pushes the biggest flowers
+FLUTTER_ANGLE = 0.34             // Petal flutter in a full gust, radians
+POLLEN_WIND / HONEY_WIND         // 0.24 / 0.16 px/frame^2 in a full gust
+ANT_HUNKER = 0.4                 // Wind the ants will not walk in
+ONSET_FLOOR / ONSET_FULL         // 0.26 / 0.50: hits that start a gust, weak..full
 
 BEAT_SENSITIVITY = 10            // Lower = more sensitive to quieter beats
 NUM_BANDS = 64                   // Log-spaced spectrum bands
