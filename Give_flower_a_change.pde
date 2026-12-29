@@ -32,6 +32,7 @@ final float PARTICLE_ATTRACTION_STRENGTH = 500f;
 //   - When particles get too close, prevents force from becoming infinite
 //   - Prevents "jitter" when particles overlap with anchor
 //   - Try 30 for tighter clustering, 70 for looser
+final float PARTICLE_MIN_DISTANCE = 50f;
 
 // Audio parameters
 final int BEAT_SENSITIVITY = 10;
@@ -92,10 +93,13 @@ Flower flower;            // Flower generator/renderer for procedural flowers
 
 // ====================================================
 /////////// -------------   Setup and initialization --- ///////////////
-void setup() {
+void settings() {
   size(WINDOW_WIDTH, WINDOW_HEIGHT);
-  background(BACKGROUND_COLOR);
   smooth();
+}
+
+void setup() {
+  background(BACKGROUND_COLOR);
 
   particles = new ArrayList();
   a = new Particle();
@@ -104,6 +108,8 @@ void setup() {
   a.mass = 5.0;
   particles.add(a);
   particleGenerator = new ParticleGenerator(particles, a);
+
+  flower = new Flower();
 
   soundController = new SoundController(this);
   soundController.initialize();
