@@ -1,5 +1,6 @@
 // Manages the pollen swarm: spawning (flower heads, mouse), forces
 // (flow field, anchor attraction, shockwaves, treble shimmer) and rendering.
+// Strong kicks turn some of the pollen being born into honey.
 class ParticleGenerator {
   // References to shared state
   ArrayList<Particle> particles;  // All active particles (shared with main sketch)
@@ -11,6 +12,7 @@ class ParticleGenerator {
   float minDistance;
   float flowStrength;             // Curl-noise steering force
   float flowTime;                 // Slowly advancing 3rd noise axis
+  int honeyDue = 0;               // How many of the next head-born motes are honey
 
   ParticleGenerator(ArrayList<Particle> particles, Particle particle) {
     this.particles = particles;
@@ -35,6 +37,13 @@ class ParticleGenerator {
         flower.headY(k) + random(-4f, 4f), flower.headColor(k));
       p.velocity.set(random(-0.4f, 0.4f), random(-1.2f, -0.2f));
       p.decay = random(0.0025f, 0.0045f);
+      if (honeyDue > 0) {
+        // Honey wells up under the eyes of the near flowers
+        honeyDue--;
+        k = flower.randomNearIndex();
+        p.location.set(flower.headX(k) + random(-5f, 5f), flower.headY(k) + flower.headR[k] * 0.5f);
+        p.makeHoney();
+      }
       particles.add(p);
     }
 
@@ -56,18 +65,10 @@ class ParticleGenerator {
         continue;
       }
 
-      p.applyFlowField(flowTime, flowStrength * (0.35f + 1.3f * level));
-      p.applyAttractiveForce(a, p, attractionStrength * (0.8f + 0.7f * bass), minDistance);
-
-      // High-frequency shimmer
-      if (treble > 0.02f) {
-        p.velocity.x += random(-1f, 1f) * treble * 0.8f;
-        p.velocity.y += random(-1f, 1f) * treble * 0.8f;
-      }
-
-      // Shockwave pushes
-      for (int w = 0; w < waves.size(); w++) {
-        waves.get(w).applyTo(p);
+      if (p.honey) {
+        p.applyHoneyGravity(HONEY_GRAVITY);
+      } else {
+        applyPollenForces(p);
       }
 
       p.update(friction);
@@ -78,6 +79,23 @@ class ParticleGenerator {
       } else {
         p.display();
       }
+    }
+  }
+
+  // Pollen drifts: curl-noise flow, anchor pull, treble shimmer, shockwaves
+  private void applyPollenForces(Particle p) {
+    p.applyFlowField(flowTime, flowStrength * (0.35f + 1.3f * level));
+    p.applyAttractiveForce(a, p, attractionStrength * (0.8f + 0.7f * bass), minDistance);
+
+    // High-frequency shimmer
+    if (treble > 0.02f) {
+      p.velocity.x += random(-1f, 1f) * treble * 0.8f;
+      p.velocity.y += random(-1f, 1f) * treble * 0.8f;
+    }
+
+    // Shockwave pushes
+    for (int w = 0; w < waves.size(); w++) {
+      waves.get(w).applyTo(p);
     }
   }
 

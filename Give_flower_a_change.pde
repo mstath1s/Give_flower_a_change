@@ -2,15 +2,15 @@ import ddf.minim.*;
 import ddf.minim.analysis.*;
 
 // ============================================================================
-// GIVE FLOWER A CHANGE — v2 "Bloom Field"
-// An audio-reactive generative garden: depth-layered flowers, curl-noise pollen,
-// beat shockwaves and a radial spectrum, drawn with additive light over a
-// persistent canvas (long-exposure trails).
+// GIVE FLOWER A CHANGE — v3 "The Garden Is Awake"
+// An audio-reactive generative garden that looks back. The v2 bloom field
+// (depth-layered flowers, curl-noise pollen, shockwaves, radial spectrum on a
+// persistent canvas) now has eyes, and it melts: petals sag with the bass,
+// honey drips from the flowers, ants walk the horizon and a soft clock keeps
+// the time of the track.
 //
-// Inspiration: Mario Klingemann's 2026 work on emergent systems and "inert"
-// images (Conflict of Interest, SLEEK Art Space) — restraint over noise,
-// structure that repairs itself from what remains, light that accumulates
-// instead of flashing.
+// One idea, executed with restraint: the piece watches the visitor.
+// Inspiration and credits: see "Design notes" in README.md.
 // ============================================================================
 
 // ==================== CONSTANTS ====================
@@ -20,9 +20,14 @@ final int WINDOW_HEIGHT = 640;
 final String AUDIO_FILE = "Audio/09 - High Low Middle.mp3";
 
 // Rendering
+final float TARGET_FPS = 60f;          // see paceFrames()
 // TRAIL_FADE: per-frame background veil alpha (0..255). Lower = longer light trails.
 final int TRAIL_FADE = 16;
 final float ANCHOR_Y = 0.56f;          // anchor height as fraction of window height
+final float SUN_SIZE = 104f;           // diameter of the focal light at rest
+final float HORIZON_Y = 566f;          // ground line: nothing melts past it
+final int DUSK_ROWS = 18;              // steps of low light above the horizon
+final float DUSK_ROW_H = 6f;           // whole pixels, so rows meet without seams
 
 // Particles
 final int PARTICLE_BUDGET = 650;       // hard cap for 60 fps
@@ -34,7 +39,33 @@ final float FLOW_STRENGTH = 0.16f;     // curl-noise steering force
 
 // Flowers
 final int NUM_FLOWERS = 180;
-final float FLOWER_NEAR = 0.62f;       // depth at which flowers get petal detail
+final float FLOWER_NEAR = 0.62f;       // depth at which flowers get petals and an eye
+final float NEAR_HEAD_SCALE = 1.5f;    // near heads are enlarged so the eyes read
+
+// Eyes (seconds unless noted)
+final float EYE_SIZE = 1.38f;          // sclera width as a multiple of head radius
+final float BLINK_CLOSE = 0.06f;
+final float BLINK_HOLD = 0.05f;
+final float BLINK_OPEN = 0.42f;
+final float BLINK_COOLDOWN = 1.6f;     // busy snares must not keep the garden shut
+final int CAUGHT_EVERY = 8;            // kicks between "caught looking" beats
+final float CAUGHT_SECONDS = 0.5f;
+final float MOUSE_IDLE = 4f;           // stillness after which the eyes lose interest
+
+// Melt, honey, ants, clock
+final float MELT_ATTACK = 0.3f;        // seconds to cover 90% of a rise
+final float MELT_RELEASE = 2.0f;       // seconds to cover 90% of a fall
+final float MELT_BASS_LO = 0.12f;      // bass envelope mapped to melt 0..1
+final float MELT_BASS_HI = 0.55f;
+final float HONEY_BASS = 0.30f;        // a kick this bassy is a strong kick
+final int HONEY_PER_KICK = 9;          // pollen births turned into honey
+final float HONEY_GRAVITY = 0.075f;
+final color HONEY_COLOR = #E09A24;
+final int ANT_BUDGET = 8;
+final float ANT_INTERVAL = 0.9f;       // min seconds between two ants setting off
+final float CLOCK_X = WINDOW_WIDTH * 0.745f;
+final float CLOCK_Y = 104f;
+final float CLOCK_R = 50f;
 
 // Audio / beats
 final int BEAT_SENSITIVITY = 10;
@@ -50,6 +81,13 @@ float bass, mid, treble, level;        // smoothed energies 0..1
 float kickPulse, snarePulse, hatPulse;
 int lastKickFrame = -100, lastSnareFrame = -100, lastHatFrame = -100;
 
+// Awareness
+float melt = 0;                        // 0..1, eased from the bass envelope
+int kickCount = 0;
+float caughtUntil = -1;                // clock time until which all eyes hold the anchor
+float mouseAttention = 0;              // 0 = eyes wander, 1 = eyes follow the mouse
+float mouseMovedAt = -100;
+
 // Visual systems
 Flower flower;
 Particle anchor;                       // fixed attractor at the heart of the garden
@@ -57,19 +95,27 @@ ArrayList<Particle> particles;
 ParticleGenerator particleGenerator;
 ArrayList<Shockwave> waves;
 ArrayList<GlitchSlice> slices;
+ArrayList<Ant> ants;
+MeltingClock meltingClock;
+float lastAntAt = -100;
 
-// Palette (current colors lerp toward the target palette)
+// Palette (current colors cross-fade from a snapshot to the target palette)
 Palette[] palettes;
-Palette paletteTarget;
+Palette paletteFrom, paletteTarget;
+float paletteFade = 1;                 // 0 = snapshot, 1 = target
 int paletteIndex = 0;
-color cBg, cStem, cCore, cPollen, cHot, cCool;
+color cBg, cGround, cStem, cCore, cPollen, cHot, cCool;
+color cInk;                            // pupils and ants: the background, darkened
 
 // Fonts
 PFont fontTiny, fontSmall;
 
 // Clock & debug
-float clock = 0;                       // seconds since sketch start
-float intro = 0;
+float clock = 0;                       // seconds of animation since sketch start
+float dt = 1f / 60f;                   // seconds since the previous frame (clamped)
+long lastFrameNanos = 0;
+float meanFrame = 1f / TARGET_FPS;     // smoothed seconds per frame
+float requestedFps = TARGET_FPS;       // what we ask Processing for, see paceFrames()
 boolean debugMode = false;
 
 // Profiling (printed only in --debug mode)
@@ -100,6 +146,8 @@ void setup() {
   particles = new ArrayList<Particle>();
   waves = new ArrayList<Shockwave>();
   slices = new ArrayList<GlitchSlice>();
+  ants = new ArrayList<Ant>();
+  meltingClock = new MeltingClock(CLOCK_X, CLOCK_Y, CLOCK_R);
 
   anchor = new Particle(WINDOW_WIDTH / 2f, WINDOW_HEIGHT * ANCHOR_Y, color(255));
   anchor.fixed = true;
@@ -124,39 +172,44 @@ void setup() {
 // ==================== DRAW ====================
 
 void draw() {
-  clock += 1f / 60f;
-  intro += 1f / 60f;
+  updateTime();
 
   updatePalette();
   updateAudio();
   updateWaves();
   updateSlices();
+  updateAwareness();
+  updateAnts();
 
   long n0 = System.nanoTime();
   // 1. Trail veil: erode the previous frame instead of clearing it
   blendMode(BLEND);
   noStroke();
-  fill(withAlpha(cBg, TRAIL_FADE));
-  rect(0, 0, width, height);
+  drawVeil();
   long n1 = System.nanoTime();
 
   // 2. Flowers in normal blend (Java2D additive fills are slow on large areas)
-  flower.drawFlowers(clock, bass, kickPulse);
   drawAnchorHalo();
+  drawAnchorSun();
+  meltingClock.display(melt);
+  flower.drawFlowers(clock, bass, kickPulse, melt);
+  drawAnts();
   long n2 = System.nanoTime();
 
   // 3. Additive light: small, bright elements only
   blendMode(ADD);
   particleGenerator.update();
   long n3 = System.nanoTime();
-  drawWaves();
   drawAnchorCore();
-  drawSpectrumRing();
   drawSlices();
+  // Rings go back to BLEND: a rotated bar costs ~24 us in ADD against ~4 us
+  // here, and ADD burned every palette's spectrum to the same white
+  blendMode(BLEND);
+  drawWaves();
+  drawSpectrumRing();
   long n4 = System.nanoTime();
 
-  // 4. HUD on normal blend
-  blendMode(BLEND);
+  // 4. HUD
   drawHUD();
   long n5 = System.nanoTime();
 
@@ -172,7 +225,8 @@ void draw() {
       + " fps=" + nf(frameRate, 2, 1)
       + " bass=" + nf(bass, 1, 2) + " mid=" + nf(mid, 1, 2)
       + " treble=" + nf(treble, 1, 2) + " level=" + nf(level, 1, 2)
-      + " particles=" + particles.size()
+      + " melt=" + nf(melt, 1, 2)
+      + " particles=" + particles.size() + " honey=" + countHoney() + " ants=" + ants.size()
       + " k=" + nf(kickPulse, 1, 2) + " s=" + nf(snarePulse, 1, 2) + " h=" + nf(hatPulse, 1, 2)
       + " ms[v=" + nf((float)(accVeil / accCount), 1, 2)
       + " f=" + nf((float)(accFlower / accCount), 1, 2)
@@ -186,6 +240,42 @@ void draw() {
 }
 
 // ==================== AUDIO REACTIONS ====================
+
+// Animation runs on real time, so the piece keeps its tempo when frames drop
+void updateTime() {
+  long now = System.nanoTime();
+  if (lastFrameNanos != 0) dt = constrain((now - lastFrameNanos) / 1e9f, 0.001f, 0.1f);
+  lastFrameNanos = now;
+  clock += dt;
+  paceFrames();
+}
+
+// Processing paces frames with Thread.sleep, and macOS stretches short sleeps
+// in idle or background sessions (sleep(7) measured at 22 ms), which costs a
+// third of the frames. Ask for a higher rate until the real one is TARGET_FPS.
+void paceFrames() {
+  // Average the frame time, not its inverse: stretched sleeps alternate long and
+  // short frames, and a mean of rates would read far too fast
+  meanFrame = approach(meanFrame, dt, 0.05f);
+  requestedFps = constrain(requestedFps + (TARGET_FPS - 1f / meanFrame) * 0.05f, TARGET_FPS, 4f * TARGET_FPS);
+  frameRate(requestedFps);
+}
+
+// Fraction of the remaining distance to cover this frame for time constant tau
+float easeFactor(float tau) {
+  return 1f - exp(-dt / tau);
+}
+
+// Melt follows the bass; attention follows the mouse
+void updateAwareness() {
+  float heat = constrain(map(bass, MELT_BASS_LO, MELT_BASS_HI, 0f, 1f), 0f, 1f);
+  // An exponential covers 90% of its travel in 2.3 time constants
+  melt = approach(melt, heat, easeFactor((heat > melt ? MELT_ATTACK : MELT_RELEASE) / 2.3f));
+
+  if (mouseX != pmouseX || mouseY != pmouseY) mouseMovedAt = clock;
+  boolean watching = clock - mouseMovedAt < MOUSE_IDLE;
+  mouseAttention = approach(mouseAttention, watching ? 1f : 0f, easeFactor(watching ? 0.25f : 1.2f));
+}
 
 void updateAudio() {
   soundController.updateFFTAnalysis();
@@ -205,16 +295,24 @@ void updateAudio() {
     kickPulse = 1f;
     waves.add(new Shockwave(anchor.location.x, anchor.location.y, 30f + 24f * bass, 7.5f + 6f * bass));
     spawnBurst(anchor.location.x, anchor.location.y, 24, cPollen, 2.4f);
+    if (bass > HONEY_BASS) particleGenerator.honeyDue = HONEY_PER_KICK;
+    kickCount++;
+    if (kickCount % CAUGHT_EVERY == 0) {
+      caughtUntil = clock + CAUGHT_SECONDS;
+      flower.openAll();
+    }
   }
   if (soundController.isSnareDetected() && frameCount - lastSnareFrame > 6) {
     lastSnareFrame = frameCount;
     snarePulse = 1f;
     addGlitchSlices(5);
+    if (clock >= caughtUntil) flower.blinkAll(clock);
   }
   if (soundController.isHatDetected() && frameCount - lastHatFrame > 4) {
     lastHatFrame = frameCount;
     hatPulse = 1f;
     for (int i = 0; i < 14; i++) spawnSpark();
+    spawnAnt();
   }
 
   kickPulse *= 0.90f;
@@ -280,7 +378,55 @@ void updateSlices() {
   }
 }
 
+// ==================== ANTS ====================
+
+void spawnAnt() {
+  if (ants.size() >= ANT_BUDGET || clock - lastAntAt < ANT_INTERVAL) return;
+  lastAntAt = clock;
+  ants.add(new Ant(random(1) < 0.5f ? 1 : -1));
+}
+
+void updateAnts() {
+  for (int i = ants.size() - 1; i >= 0; i--) {
+    if (!ants.get(i).update(dt)) ants.remove(i);
+  }
+}
+
+void drawAnts() {
+  for (int i = 0; i < ants.size(); i++) ants.get(i).display();
+}
+
+int countHoney() {
+  int n = 0;
+  for (Particle p : particles) if (p.honey) n++;
+  return n;
+}
+
 // ==================== RENDERING HELPERS ====================
+
+// Erode the previous frame toward sky and ground. The dusk over the horizon is
+// part of the veil's own target color, one step per row: laying it on top at
+// alpha 1-2 would round the hue away in 8 bits.
+// During a palette change the veil thickens, because an 8-bit canvas can only
+// settle to within a few levels of its target at low alpha.
+void drawVeil() {
+  float a = TRAIL_FADE + 44f * (1f - paletteFade);
+  float duskTop = HORIZON_Y - DUSK_ROWS * DUSK_ROW_H;
+  fill(withAlpha(cBg, a));
+  rect(0, 0, width, duskTop);
+  color dusk = lerpColor(cHot, cCore, 0.45f);
+  for (int i = 0; i < DUSK_ROWS; i++) {
+    float u = (i + 1f) / DUSK_ROWS;
+    fill(withAlpha(lerpColor(cBg, dusk, 0.62f * u * u), a));
+    rect(0, duskTop + i * DUSK_ROW_H, width, DUSK_ROW_H);
+  }
+  fill(withAlpha(cGround, a + 26f));     // short trails: the HUD lives here
+  rect(0, HORIZON_Y, width, height - HORIZON_Y);
+
+  // The lit ground line: the ants need something to walk against
+  fill(withAlpha(cPollen, 190f));
+  rect(0, HORIZON_Y - 4f, width, 12f);
+}
 
 void drawWaves() {
   for (int i = 0; i < waves.size(); i++) {
@@ -296,6 +442,14 @@ void drawAnchorHalo() {
     fill(withAlpha(cCore, 5f + 3.5f * kickPulse));
     ellipse(anchor.location.x, anchor.location.y, r * 2f * i, r * 2f * i);
   }
+}
+
+// The one focal light: a pale disc low in the sky, behind the flowers. It is
+// what every eye turns to when the garden is caught looking. It melts too.
+void drawAnchorSun() {
+  float d = SUN_SIZE * (1f + 0.22f * kickPulse + 0.18f * bass);
+  fill(withAlpha(cPollen, 150f));
+  ellipse(anchor.location.x, anchor.location.y + d * 0.10f * melt, d * (1f - 0.06f * melt), d * (1f + 0.20f * melt));
 }
 
 // Bright core of the anchor (additive pass)
@@ -319,7 +473,7 @@ void drawSpectrumRing() {
   fill(withAlpha(cPollen, 26f));
   for (int k = 0; k < 64; k++) {
     float a = TWO_PI * k / 64f;
-    ellipse(cx + cos(a) * r0, cy + sin(a) * r0, 1.6f, 1.6f);
+    rect(cx + cos(a) * r0 - 0.8f, cy + sin(a) * r0 - 0.8f, 1.6f, 1.6f);
   }
 
   for (int i = 0; i < NUM_BANDS; i++) {
@@ -329,11 +483,11 @@ void drawSpectrumRing() {
     float len = 4f + v * 130f + jit;
     float ang = -HALF_PI + TWO_PI * i / (float) NUM_BANDS;
     float u = band / (float)(NUM_BANDS - 1);
-    color bc = lerpColor(cCool, cHot, u);
+    color bc = lerpColor(lerpColor(cCool, cHot, u), cPollen, 0.25f + 0.6f * v);
     pushMatrix();
     translate(cx, cy);
     rotate(ang);
-    fill(withAlpha(bc, 34f + 130f * v));
+    fill(withAlpha(bc, 40f + 170f * v));
     rect(r0, -0.8f, max(0f, len), 1.6f);
     popMatrix();
   }
@@ -365,42 +519,35 @@ void drawHUD() {
     float len = soundController.getLength();
     if (len > 0) {
       float frac = constrain(pos / len, 0f, 1f);
-      stroke(withAlpha(cPollen, 40f));
-      strokeWeight(2f);
-      line(28, height - 30, 208, height - 30);
-      stroke(withAlpha(cCore, 200f));
-      line(28, height - 30, 28 + 180f * frac, height - 30);
-      noStroke();
+      fill(withAlpha(cPollen, 40f));
+      rect(28, height - 31, 180, 2);
+      fill(withAlpha(cCore, 200f));
+      rect(28, height - 31, 180f * frac, 2);
       fill(withAlpha(cPollen, 110f));
       text(String.format("%d:%02d / %d:%02d", (int)(pos / 60000), (int)(pos / 1000) % 60,
         (int)(len / 60000), (int)(len / 1000) % 60), 28, height - 14);
     }
   }
 
-  // Beat lamps
-  drawLamp("KICK", width - 146, height - 26, kickPulse, cHot);
-  drawLamp("SNARE", width - 88, height - 26, snarePulse, cCool);
-  drawLamp("HAT", width - 30, height - 26, hatPulse, cPollen);
+  // Beat lamps, left to right: kick, snare, hat
+  drawLamp(width - 94, height - 28, kickPulse, cHot);
+  drawLamp(width - 62, height - 28, snarePulse, cCool);
+  drawLamp(width - 30, height - 28, hatPulse, cPollen);
 
   // Intro hint fades out after a few seconds
-  float hintA = constrain(map(intro, 7f, 9.5f, 1f, 0f), 0f, 1f) * 120f;
+  float hintA = constrain(map(clock, 7f, 9.5f, 1f, 0f), 0f, 1f) * 120f;
   if (hintA > 0.5f) {
     fill(withAlpha(cPollen, hintA));
     text("click: burst   1-4: palette   enter: stop   backspace: play", 28, height - 50);
   }
 }
 
-void drawLamp(String label, float x, float y, float v, color c) {
+void drawLamp(float x, float y, float v, color c) {
   noStroke();
   fill(withAlpha(c, 30f + 110f * v));
   ellipse(x, y, 18f + 18f * v, 18f + 18f * v);
   fill(withAlpha(c, 60f + 195f * v));
   ellipse(x, y, 6f + 7f * v, 6f + 7f * v);
-  fill(withAlpha(cPollen, 90f));
-  textFont(fontTiny);
-  textAlign(RIGHT, CENTER);
-  text(label, x + 9, y - 16);
-  textAlign(LEFT, BASELINE);
 }
 
 // Letter-spaced single-line text
@@ -415,36 +562,43 @@ void spacedText(String s, float x, float y, float spacing) {
 
 // ==================== PALETTES ====================
 
+// Curated after Dali's canvases. At most four hues each; `pollen` is the one
+// light, everything else stays below it.
 void initPalettes() {
   palettes = new Palette[] {
-    new Palette("Midnight Bloom", color(7, 9, 16), color(48, 104, 150), color(255, 170, 90), color(255, 214, 170), color(255, 96, 60), color(90, 170, 255)),
-    new Palette("Ember", color(14, 9, 8), color(120, 48, 32), color(255, 130, 50), color(255, 196, 130), color(255, 70, 40), color(255, 160, 80)),
-    new Palette("Chlorophyll", color(6, 13, 10), color(36, 110, 78), color(180, 235, 130), color(215, 250, 180), color(255, 220, 100), color(70, 210, 170)),
-    new Palette("Petal Static", color(10, 9, 18), color(88, 78, 156), color(255, 130, 210), color(226, 200, 255), color(255, 80, 170), color(110, 160, 255))
+    //           name           sky      ground   stem     core     pollen   hot      cool
+    new Palette("Persistence", #14123C, #43304A, #5A5690, #DDA032, #FAE6B4, #CC5674, #6F7CC4),
+    new Palette("Lobster",     #06262E, #1C4A4C, #2C7470, #F08A68, #FFE8D4, #D93A22, #3E9C98),
+    new Palette("Elephants",   #2C0E18, #5C2C26, #84463A, #ECA044, #FFE9BC, #C8322C, #7F97AE),
+    new Palette("Swans",       #1A1C12, #47442A, #69743C, #E2BC90, #F8F0DA, #BE6038, #4C93B0)
   };
   paletteIndex = 0;
-  paletteTarget = palettes[0];
-  cBg = paletteTarget.bg;
-  cStem = paletteTarget.stem;
-  cCore = paletteTarget.core;
-  cPollen = paletteTarget.pollen;
-  cHot = paletteTarget.hot;
-  cCool = paletteTarget.cool;
+  paletteFrom = paletteTarget = palettes[0];
+  paletteFade = 1f;
+  updatePalette();
 }
 
 void setPalette(int i) {
   paletteIndex = ((i % palettes.length) + palettes.length) % palettes.length;
+  if (palettes[paletteIndex] == paletteTarget) return;
+  paletteFrom = new Palette("", cBg, cGround, cStem, cCore, cPollen, cHot, cCool);
   paletteTarget = palettes[paletteIndex];
+  paletteFade = 0f;
 }
 
+// Fading a 0..1 position (not the 8-bit colors themselves) lands exactly on
+// the target; lerping the colors in place stalls ~11 levels short of it.
 void updatePalette() {
-  float k = 0.045f;
-  cBg = lerpColor(cBg, paletteTarget.bg, k);
-  cStem = lerpColor(cStem, paletteTarget.stem, k);
-  cCore = lerpColor(cCore, paletteTarget.core, k);
-  cPollen = lerpColor(cPollen, paletteTarget.pollen, k);
-  cHot = lerpColor(cHot, paletteTarget.hot, k);
-  cCool = lerpColor(cCool, paletteTarget.cool, k);
+  paletteFade = approach(paletteFade, 1f, easeFactor(0.4f));
+  if (paletteFade > 0.995f) paletteFade = 1f;
+  cBg = lerpColor(paletteFrom.bg, paletteTarget.bg, paletteFade);
+  cGround = lerpColor(paletteFrom.ground, paletteTarget.ground, paletteFade);
+  cStem = lerpColor(paletteFrom.stem, paletteTarget.stem, paletteFade);
+  cCore = lerpColor(paletteFrom.core, paletteTarget.core, paletteFade);
+  cPollen = lerpColor(paletteFrom.pollen, paletteTarget.pollen, paletteFade);
+  cHot = lerpColor(paletteFrom.hot, paletteTarget.hot, paletteFade);
+  cCool = lerpColor(paletteFrom.cool, paletteTarget.cool, paletteFade);
+  cInk = lerpColor(cBg, color(0), 0.62f);
 }
 
 void keyPressed() {
@@ -472,11 +626,12 @@ void mousePressed() {
 
 class Palette {
   String name;
-  color bg, stem, core, pollen, hot, cool;
+  color bg, ground, stem, core, pollen, hot, cool;
 
-  Palette(String name, color bg, color stem, color core, color pollen, color hot, color cool) {
+  Palette(String name, color bg, color ground, color stem, color core, color pollen, color hot, color cool) {
     this.name = name;
     this.bg = bg;
+    this.ground = ground;
     this.stem = stem;
     this.core = core;
     this.pollen = pollen;
@@ -516,7 +671,7 @@ class Shockwave {
     fill(withAlpha(cCool, 60f * alpha));
     for (int i = 0; i < dots; i++) {
       float a = TWO_PI * (i + 0.5f) / dots;
-      ellipse(x + cos(a) * (radius - 12f), y + sin(a) * (radius - 12f), 1.6f, 1.6f);
+      rect(x + cos(a) * (radius - 12f) - 0.8f, y + sin(a) * (radius - 12f) - 0.8f, 1.6f, 1.6f);
     }
   }
 
@@ -549,6 +704,92 @@ class GlitchSlice {
     this.alpha = 1f;
     this.drift = random(-2.5f, 2.5f);
     this.col = col;
+  }
+}
+
+// Three dots marching along the horizon: abdomen, thorax, head
+class Ant {
+  float x, speed, scale, gait;
+  int dir;                             // 1 = marching right, -1 = marching left
+
+  Ant(int dir) {
+    this.dir = dir;
+    this.x = dir > 0 ? -12f : WINDOW_WIDTH + 12f;
+    this.speed = random(46f, 78f);
+    this.scale = random(0.95f, 1.35f);
+    this.gait = random(TWO_PI);
+  }
+
+  boolean update(float seconds) {
+    x += dir * speed * seconds;
+    gait += speed * 0.28f * seconds;
+    return x > -20f && x < WINDOW_WIDTH + 20f;
+  }
+
+  void display() {
+    float y = HORIZON_Y + 2f;
+    float bob = 0.7f * sin(gait);
+    fill(withAlpha(cInk, 250f));
+    ellipse(x - dir * 6.4f * scale, y - bob * 0.5f, 6.4f * scale, 5.0f * scale);
+    ellipse(x, y + bob * 0.4f, 3.8f * scale, 3.4f * scale);
+    ellipse(x + dir * 5.0f * scale, y - bob, 4.4f * scale, 4.0f * scale);
+  }
+}
+
+// A soft clock. Outer arc: the dial, with a gap at twelve. Inner arc: the time
+// still left in the track, eaten away by the hand. Both are chains of short
+// rotated rects, so they can hang like cloth when the garden melts.
+class MeltingClock {
+  final int STEPS = 32;
+  float x, y, r;
+  float[] cosA = new float[STEPS + 1];
+  float[] sinA = new float[STEPS + 1];
+
+  MeltingClock(float x, float y, float r) {
+    this.x = x;
+    this.y = y;
+    this.r = r;
+    for (int i = 0; i <= STEPS; i++) {
+      float a = -HALF_PI + TWO_PI * i / STEPS;
+      cosA[i] = cos(a);
+      sinA[i] = sin(a);
+    }
+  }
+
+  void display(float m) {
+    float length = soundController.getLength();
+    float progress = length > 0 ? constrain(soundController.getPosition() / length, 0f, 1f) : 0f;
+
+    fill(withAlpha(cCore, 120f));
+    drawArc(r, 1, STEPS - 1, 2.0f, m);
+    fill(withAlpha(cPollen, 90f));
+    drawArc(r * 0.82f, ceil(progress * STEPS), STEPS, 1.4f, m);
+
+    // The hand sags from its middle, pinned at the hub
+    float a = -HALF_PI + TWO_PI * progress;
+    float c = cos(a), s = sin(a);
+    float hubY = sagY(0, 0, 0, m);
+    float midX = x + c * r * 0.40f, midY = sagY(c, s, r * 0.40f, m);
+    fill(withAlpha(cPollen, 170f));
+    limb(x, hubY, midX, midY, 2.6f);
+    limb(midX, midY, x + c * r * 0.74f, sagY(c, s, r * 0.74f, m), 1.8f);
+    ellipse(x, hubY, 5f, 5f);
+  }
+
+  private void drawArc(float radius, int from, int to, float w, float m) {
+    for (int i = from; i < to; i++) {
+      limb(x + cosA[i] * radius, sagY(cosA[i], sinA[i], radius, m),
+        x + cosA[i + 1] * radius, sagY(cosA[i + 1], sinA[i + 1], radius, m), w);
+    }
+  }
+
+  // Height of the dial point at (c, s) * radius once it hangs. The right side
+  // slides furthest, as if the clock were draped over a ledge on its left.
+  private float sagY(float c, float s, float radius, float m) {
+    float px = c * radius / r;                       // -1 (ledge) .. 1 (free edge)
+    float drape = (px + 1f) * (px + 1f) * 0.25f;     // 0 .. 1
+    float hang = max(0f, s) * radius / r;
+    return min(y + s * radius + m * r * (1.45f * drape + 0.45f * hang), HORIZON_Y);
   }
 }
 

@@ -1,7 +1,9 @@
 // A single glowing mote of pollen.
 // Physics: velocity-integrated with acceleration forces (attraction to the
-// anchor, curl-noise flow, shockwave pushes). Rendering: additive trail line
-// plus a two-layer glow dot; brightness follows the remaining life.
+// anchor, curl-noise flow, shockwave pushes). Rendering: one soft additive dot;
+// brightness follows the remaining life.
+// Honey is the same mote with gravity on: heavier, slower, amber. It falls
+// straight, and the persistent canvas paints it as a vertical drip.
 class Particle {
   // Physics state
   PVector location;       // Position in 2D space
@@ -18,6 +20,7 @@ class Particle {
 
   // State flags
   boolean fixed;          // If true, particle cannot move (anchor particle)
+  boolean honey;          // If true, falls and pools instead of drifting
   int age;                // Number of frames this particle has existed
 
   Particle(float x, float y, color c) {
@@ -75,6 +78,28 @@ class Particle {
     if (!target.fixed) target.applyForce(direction);
   }
 
+  // Turn this mote into a drop of honey
+  void makeHoney() {
+    honey = true;
+    col = lerpColor(HONEY_COLOR, cHot, 0.12f);
+    size = random(2.6f, 4.6f);
+    decay = random(0.0018f, 0.0026f);
+    velocity.mult(0.45f);
+  }
+
+  // Honey falls and loses its sideways drift; on the ground it stops, and what
+  // is left of its life drains quickly while it spreads
+  void applyHoneyGravity(float gravity) {
+    if (location.y >= HORIZON_Y - 2f) {
+      location.y = HORIZON_Y - 2f;
+      velocity.set(0, 0);
+      decay = 0.02f;
+      return;
+    }
+    acceleration.y += gravity;
+    velocity.x *= 0.93f;
+  }
+
   // Integrate forces, apply friction, advance life
   void update(float friction) {
     prev.set(location);
@@ -92,7 +117,20 @@ class Particle {
     float a = 255f * constrain(life, 0f, 1f);
     if (age < 12) a *= age / 12f;      // fade in
     noStroke();
+    if (honey) {
+      displayHoney(a);
+      return;
+    }
     fill(withAlpha(col, a * 0.85f));
     ellipse(location.x, location.y, size * 1.9f, size * 1.9f);
+  }
+
+  // A drop is taller than wide while falling and flat once it lands
+  private void displayHoney(float a) {
+    boolean landed = location.y >= HORIZON_Y - 2f;
+    float w = size * (landed ? 3.2f : 1.5f);
+    float h = size * (landed ? 0.9f : 2.3f);
+    fill(withAlpha(col, a * 0.42f));
+    ellipse(location.x, min(location.y, HORIZON_Y - 2f), w, h);
   }
 }
