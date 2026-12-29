@@ -14,6 +14,21 @@ The combination creates a mesmerizing, organic response to music.
 
 ## Getting Started
 
+### Open it without the IDE (macOS)
+
+A self-contained app is installed at `~/Applications/Give Flower a Change.app` —
+double-click it, or `open -a "Give Flower a Change"`. It bundles the JDK, the
+sketch jars, Minim and `Audio/`, so no Processing install is needed.
+
+Rebuild it after editing the sketch:
+
+```bash
+./build-app.sh
+```
+
+Requires Processing 4 in `~/Applications/Processing.app` and Minim in
+`~/Documents/Processing/libraries/minim` (the IDE is only needed to rebuild).
+
 ### Prerequisites
 - [Processing](https://processing.org/download) - latest version recommended
 - **Minim library** - for audio input/output and analysis
